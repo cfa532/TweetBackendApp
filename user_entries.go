@@ -334,6 +334,10 @@ func entryLogin(c *ctx) (any, error) {
 		c.debugf("not the root node for %s; lastLogin not recorded here", userID)
 	}
 
+	// Default the response alias after recording login so it is not persisted.
+	if user.name() == "" {
+		user["name"] = user.username()
+	}
 	user.stripPassword()
 	c.debugf("login succeeded: user=%s", jsonStringify(map[string]any(user)))
 	return c.wrapStatus(map[string]any{
@@ -455,6 +459,11 @@ func (c *ctx) userCoreData(mmsid, userID string) (map[string]any, error) {
 		return nil, nil
 	}
 	user := userObj(stored)
+
+	// An unset profile alias is displayed as the username in read responses.
+	if user.name() == "" {
+		user["name"] = user.username()
+	}
 
 	// hostIds is reported as [root node, this node] so the client knows both
 	// where the account is authoritative and where this copy came from.

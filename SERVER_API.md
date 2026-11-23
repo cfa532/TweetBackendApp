@@ -141,6 +141,9 @@ the node's owners have run `tweet-owner.sh --guests deny`.
 
 ## User Management Endpoints
 
+User reads and login responses return the profile alias in `name`, defaulting
+to `username` when the stored `name` is empty, null, or missing.
+
 ### Get User
 **Endpoint:** `get_user`
 
