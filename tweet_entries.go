@@ -405,6 +405,23 @@ func (c *ctx) authorizePost(tweet tweetObj, user userObj, agentAuth map[string]a
 // get_tweet
 // ---------------------------------------------------------------------------
 
+// retweetedBy reports whether userID holds at least one retweet of the tweet.
+// A user may retweet the same tweet more than once, so the retweet list is
+// keyed by retweet id and the retweeting user is the value; a field lookup by
+// user id never matches.
+func (c *ctx) retweetedBy(mmsid, userID string) (bool, error) {
+	records, err := c.hgetall(mmsid, tweetRetweetList)
+	if err != nil {
+		return false, err
+	}
+	for _, record := range records {
+		if toString(record.Value) == userID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // entryGetTweet reads a tweet together with the viewer's interaction flags.
 //
 // This is the routine read path and it stays on this node: it returns whatever
@@ -465,7 +482,7 @@ func entryGetTweet(c *ctx) (any, error) {
 			return c.wrapErr(err), nil
 		}
 	}
-	hasRetweeted, err := c.hhas(mmsid, tweetRetweetList, appUserID)
+	hasRetweeted, err := c.retweetedBy(mmsid, appUserID)
 	if err != nil {
 		return c.wrapErr(err), nil
 	}

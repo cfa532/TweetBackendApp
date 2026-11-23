@@ -650,10 +650,15 @@ A node still on the old backend that calls them here is refused.
 user's root node
 
 Posting a retweet or quote through `add_tweet` commits the tweet and its
-writer's timeline before asking the original's storage root to register it.
-Clients may supply `originalauthorhostid` from `originalAuthorId`'s profile.
-The successful response includes `originalRetweetCount` when the peer confirms
-its write. Peer failures are logged and the committed retweet ID is returned.
+writer's timeline, answers, and then asks the original's storage root to
+register it. Clients may supply `originalauthorhostid` from `originalAuthorId`'s
+profile. The response carries no `originalRetweetCount`, because registration
+happens after it; clients count their own retweet on the original. Peer
+failures are logged and the committed retweet ID is returned.
+
+The original's retweet list maps retweet id -> retweeting user id, since a user
+may retweet the same tweet more than once. `hasRetweeted` (the third `favorites`
+flag) is true while the viewer holds at least one of those records.
 
 `retweet_added` remains available for older clients and checks that the retweet
 matches the original and appears in the requester's committed timeline.

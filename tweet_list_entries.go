@@ -767,6 +767,15 @@ func entryApplyRetweet(c *ctx) (any, error) {
 		count--
 	}
 	updatedTweet["retweetCount"] = count
+	// The reply was read before this change. Report the user's own flag as the
+	// list now stands: removing one retweet leaves it set if they hold another.
+	retweeted, err := c.retweetedBy(tweetSid, userID)
+	if err != nil {
+		return respErr(err), nil
+	}
+	if flags, ok := updatedTweet["favorites"].([]any); ok && len(flags) == 3 {
+		flags[2] = retweeted
+	}
 
 	if err := c.backupDelRef(authSid, tweetID, ""); err != nil {
 		return respErr(err), nil

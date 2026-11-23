@@ -74,7 +74,7 @@ const (
 	tweetLikeList = "tweet_like_list"
 	// tweetBookmarkList maps user id -> metadata for users who bookmarked the tweet.
 	tweetBookmarkList = "tweet_bookmark_list"
-	// tweetRetweetList maps retweeting user id -> retweet id.
+	// tweetRetweetList maps retweet id -> retweeting user id (one user may hold several).
 	tweetRetweetList = "tweet_retweet_list"
 )
 
