@@ -83,8 +83,8 @@ deletion, so the legacy unsigned forms cannot bypass revocation.
   moderation by default.
 - `admin_mutate_tweet` runs on the existing `admin` account's root with that
   account's `usersid` and `userid`. Send `authorid`, `tweetid` and `action`
-  (`update` or `delete`). Updates accept the content and optional attachment
-  and flag parameters of `update_tweet`. Successful updates return `mid`;
+  (`update` or `delete`). Updates accept the content and optional title,
+  attachment and flag parameters of `update_tweet`. Successful updates return `mid`;
   deletions return `tweetid`, using the normal tweet mutation response shapes.
 - The peer-only `apply_admin_tweet_mutation` runs on the author's root. It
   verifies the admin delegation and checks the author's current policy and

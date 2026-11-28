@@ -87,6 +87,11 @@ func (c *ctx) updateTweet(authorID, tweetID string) (any, error) {
 		}
 		tweet["isPrivate"] = value
 	}
+	// The title is replaced only when supplied, so clients that do not edit
+	// titles leave the stored one in place.
+	if c.present("title") {
+		tweet["title"] = c.str("title")
+	}
 	tweet["content"] = c.str("content")
 
 	if err := c.setValue(tweetSid, tweetContentKey, map[string]any(tweet)); err != nil {

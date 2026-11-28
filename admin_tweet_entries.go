@@ -112,7 +112,7 @@ func entryAdminMutateTweet(c *ctx) (any, error) {
 		"userid": adminID, "authorid": authorID, "tweetid": tweetID, "action": action,
 	}
 	if action == "update" {
-		for _, key := range []string{"content", "attachments", "downloadable", "isPrivate"} {
+		for _, key := range []string{"content", "title", "attachments", "downloadable", "isPrivate"} {
 			if c.present(key) {
 				params[key] = c.str(key)
 			}
