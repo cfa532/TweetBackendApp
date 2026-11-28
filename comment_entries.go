@@ -414,7 +414,7 @@ func entryGetComments(c *ctx) (any, error) {
 
 // entryDeleteComment removes a comment, called on the deleter's own root node.
 //
-// Both the comment's author and the parent's author may delete it, and nobody
+// The comment's author, the parent's author and admin may delete it, and nobody
 // else. The authority check needs the comment object, which lives on the
 // parent author's node, so it runs there: locally when this is that node,
 // otherwise in remove_comment through the same guarded delegation add_comment
@@ -433,6 +433,16 @@ func entryDeleteComment(c *ctx) (any, error) {
 	}
 	if err := c.requireOwner(appUserID); err != nil {
 		return respErr(err), nil
+	}
+	// Admin may delete any comment, so admin must prove the identity even
+	// where requireOwner still lets a legacy request through without a
+	// session. The parent author's node trusts this node's word for it.
+	if deleter, err := c.knownUser(appUserID); err != nil {
+		return respErr(err), nil
+	} else if deleter.username() == adminUsername {
+		if err := c.requireBoundOwner(deleter, appUserID); err != nil {
+			return respErr(err), nil
+		}
 	}
 
 	parent, err := c.loadTweet(tweetID)
@@ -549,8 +559,16 @@ func entryRemoveComment(c *ctx) (any, error) {
 	}), nil
 }
 
+// isAdminUser reports whether an account is the admin account. A deleter's
+// identity was verified on their own root before the request got here.
+func (c *ctx) isAdminUser(userID string) bool {
+	user, err := c.knownUser(userID)
+	return err == nil && user.username() == adminUsername
+}
+
 // removeCommentChecked performs a deletion on the node that holds the comment,
-// after verifying the deleter is the comment's author or the parent's author.
+// after verifying the deleter is the comment's author, the parent's author or
+// admin.
 // Keep the membership until the comment object has been removed.
 func (c *ctx) removeCommentChecked(tweetID, commentID, parentAuthorID, deleterID string) (int64, error) {
 	// The object must be one of this parent's comments. Being the parent's
@@ -570,16 +588,16 @@ func (c *ctx) removeCommentChecked(tweetID, commentID, parentAuthorID, deleterID
 		return 0, err
 	}
 	if comment != nil {
-		if commentAuthor := comment.authorID(); commentAuthor != deleterID && parentAuthorID != deleterID {
+		if commentAuthor := comment.authorID(); commentAuthor != deleterID && parentAuthorID != deleterID && !c.isAdminUser(deleterID) {
 			c.errorf("comment deletion refused %s", jsonStringify(map[string]any{
 				"deleterId": deleterID, "commentAuthorId": commentAuthor,
 				"parentAuthorId": parentAuthorID,
 			}))
-			return 0, fmt.Errorf("Only the comment's author or the parent's author may delete this comment")
+			return 0, fmt.Errorf("Only the comment's author, the parent's author or admin may delete this comment")
 		}
-	} else if parentAuthorID != deleterID {
+	} else if parentAuthorID != deleterID && !c.isAdminUser(deleterID) {
 		// The comment is already gone. What remains is a list entry in the
-		// parent author's data, so only the parent's author cleans it up.
+		// parent author's data, so only the parent's author or admin cleans it up.
 		return 0, fmt.Errorf("Comment not found")
 	}
 

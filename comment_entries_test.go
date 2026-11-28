@@ -472,7 +472,7 @@ func TestApplyCommentChecksParentAuthor(t *testing.T) {
 	}
 }
 
-// Only the comment's author and the parent's author may delete; the authority
+// Only the comment's author, the parent's author and admin may delete; the authority
 // check runs where the comment object lives.
 func TestRemoveCommentAuthority(t *testing.T) {
 	api := newCommentAPI("nodeB")
@@ -511,9 +511,18 @@ func TestRemoveCommentAuthority(t *testing.T) {
 	// starts from a comment that is still attached.
 	api.list("parent", tweetCommentList, "c1")
 	ret, _ = entryRemoveComment(commentCtx(api, "remove_comment", withParam(base(), "appuserid", "stranger")))
-	if ok, msg := replyMessage(t, ret); ok || !strings.Contains(msg, "parent's author may delete") {
+	if ok, msg := replyMessage(t, ret); ok || !strings.Contains(msg, "may delete this comment") {
 		t.Fatalf("third-party deletion: reply %s / %s, want refusal", fmt.Sprint(ok), msg)
 	}
+
+	// Admin may delete any comment.
+	api.addUser("admin", "nodeC", "uid-admin")
+	api.users["admin"]["username"] = adminUsername
+	ret, _ = entryRemoveComment(commentCtx(api, "remove_comment", withParam(base(), "appuserid", "admin")))
+	if ok, msg := replyMessage(t, ret); !ok {
+		t.Fatalf("admin deletion failed: %s", msg)
+	}
+	api.list("parent", tweetCommentList, "c1")
 
 	// A comment that no longer resolves leaves its list entry in the parent
 	// author's data; only the parent's author may clean that up.
@@ -908,13 +917,43 @@ func TestDeleteCommentDelegatesFromDeletersRoot(t *testing.T) {
 	}
 
 	api.hdels = nil
-	api.reply = map[string]any{"success": false, "message": "Only the comment's author or the parent's author may delete this comment"}
+	api.reply = map[string]any{"success": false, "message": "Only the comment's author, the parent's author or admin may delete this comment"}
 	ret, _ = entryDeleteComment(commentCtx(api, "delete_comment", req()))
-	if ok, msg := replyMessage(t, ret); ok || !strings.Contains(msg, "parent's author may delete") {
+	if ok, msg := replyMessage(t, ret); ok || !strings.Contains(msg, "may delete this comment") {
 		t.Fatalf("refused deletion: reply %s / %s, want the peer's refusal", fmt.Sprint(ok), msg)
 	}
 	if len(api.hdels) != 0 {
 		t.Fatalf("refused deletion still touched saved lists: %v", api.hdels)
+	}
+}
+
+// Admin's authority over every comment rests on admin's own root, so a
+// delete_comment naming admin needs admin's verified session even where
+// legacy writes without a session are still accepted.
+func TestDeleteCommentAsAdminRequiresAdminSession(t *testing.T) {
+	api := newCommentAPI("nodeA")
+	api.addUser("admin", "nodeA", "uid-admin")
+	api.users["admin"]["username"] = adminUsername
+	api.addUser("pauthor", "nodeB", "uid-pauthor")
+	api.authorSid, api.authorUID = "author-session", "uid-author"
+	api.sessions["author-session"] = "uid-author"
+	api.sessions["sid-admin"] = "uid-admin"
+	api.tweets["parent"] = map[string]any{"mid": "parent", "authorId": "pauthor"}
+	api.reply = map[string]any{"success": true, "commentId": "c1", "count": int64(0)}
+
+	req := map[string]string{"appuserid": "admin", "tweetid": "parent", "commentid": "c1"}
+	ret, _ := entryDeleteComment(commentCtx(api, "delete_comment", req))
+	if ok, _ := replyMessage(t, ret); ok || api.remote != nil {
+		t.Fatalf("admin deletion without a session was accepted: remote %#v", api.remote)
+	}
+
+	req["usersid"] = "sid-admin"
+	ret, _ = entryDeleteComment(commentCtx(api, "delete_comment", req))
+	if ok, msg := replyMessage(t, ret); !ok {
+		t.Fatalf("admin deletion with a session failed: %s", msg)
+	}
+	if api.remote == nil || api.remote.entry != "remove_comment" || api.remote.req["appuserid"] != "admin" {
+		t.Fatalf("admin deletion not delegated: %#v", api.remote)
 	}
 }
 
