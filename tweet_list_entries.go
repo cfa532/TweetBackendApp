@@ -60,6 +60,44 @@ func (c *ctx) updateTweet(authorID, tweetID string) (any, error) {
 	if tweet.authorID() != authorID {
 		return respFail("Tweet does not belong to the named author"), nil
 	}
+	previousQuote := tweetObj{
+		"originalTweetId": tweet.originalTweetID(), "originalAuthorId": tweet.originalAuthorID(),
+	}
+	embedChanged := false
+	if c.present("originalTweetId") || c.present("originalAuthorId") {
+		if !c.present("originalTweetId") || !c.present("originalAuthorId") {
+			return respFail("Supply both originalTweetId and originalAuthorId, or empty strings to remove the embed"), nil
+		}
+		originalID, originalAuthorID := c.str("originalTweetId"), c.str("originalAuthorId")
+		if (originalID == "") != (originalAuthorID == "") || originalID == tweetID {
+			return respFail("Expected an embedded tweet and its author; a tweet cannot embed itself"), nil
+		}
+		embedChanged = originalID != tweet.originalTweetID() || originalAuthorID != tweet.originalAuthorID()
+		if embedChanged {
+			// Comment forwarding keeps a source snapshot and its parent together.
+			// Changing that parent would misattribute the copied comment body.
+			if tweet.quotedCommentID() != "" || tweet.commentRetweetSource() != nil {
+				return respFail("Cannot change the source embed of a forwarded comment"), nil
+			}
+			listed, err := c.listedInCommitted(authorID, userTweetList, tweetID)
+			if err != nil {
+				return respErr(err), nil
+			}
+			if !listed {
+				return respFail("Only top-level tweets can change their embedded tweet"), nil
+			}
+			if originalID == "" {
+				delete(tweet, "originalTweetId")
+				delete(tweet, "originalAuthorId")
+				// A standalone legacy quote also records its comment's parent.
+				// It remains a top-level tweet when its quote is removed.
+				delete(tweet, "parentTweetId")
+			} else {
+				tweet["originalTweetId"] = originalID
+				tweet["originalAuthorId"] = originalAuthorID
+			}
+		}
+	}
 
 	// Attachments are reconciled only when supplied, so a client that only
 	// edits text does not clear the media.
@@ -94,17 +132,86 @@ func (c *ctx) updateTweet(authorID, tweetID string) (any, error) {
 	}
 	tweet["content"] = c.str("content")
 
+	if embedChanged {
+		// Match creation's author-to-original reference. Do not drop a shared
+		// original while another authored tweet still uses that reference.
+		if originalID := tweet.originalTweetID(); originalID != "" {
+			if err := c.addRef(authSid, authorID, originalID); err != nil {
+				return respErr(err), nil
+			}
+		}
+		if previousID := previousQuote.originalTweetID(); previousID != "" && previousID != tweet.originalTweetID() {
+			used, err := c.authorReferencesOriginal(authorID, previousID, tweetID)
+			if err != nil {
+				return respErr(err), nil
+			}
+			if !used {
+				if err := c.delRef(authSid, authorID, previousID); err != nil {
+					return respErr(err), nil
+				}
+			}
+		}
+		if err := c.backupDelRef(authSid, authorID, ""); err != nil {
+			return respErr(err), nil
+		}
+	}
 	if err := c.setValue(tweetSid, tweetContentKey, map[string]any(tweet)); err != nil {
 		return respErr(err), nil
 	}
 	if err := c.backupDelRef(authSid, tweetID, ""); err != nil {
 		return respErr(err), nil
 	}
+	if embedChanged {
+		c.afterCommit(func(work *ctx) {
+			work.publishCommitted(authSid, authorID)
+			if previousQuote.originalTweetID() != "" {
+				work.deliverQuoteRetweetState(authSid, authorID, tweetID, previousQuote, "")
+			}
+			if tweet.originalTweetID() != "" {
+				work.deliverQuoteRetweetState(authSid, authorID, tweetID, tweet, "")
+				work.ensureProvided(authSid, tweet.originalTweetID())
+			}
+		})
+	}
 	if err := c.mimeiPublish(authSid, tweetID); err != nil {
 		c.warnf("publish %s failed: %v", tweetID, err)
 	}
 	c.debugf("local tweet=%s", jsonStringify(map[string]any(tweet)))
 	return c.wrapPassthrough(map[string]any{"success": true, "mid": tweetID}), nil
+}
+
+// Author references are shared by their authored tweets and quoted originals.
+// Only an explicit edit removing an embed needs to check its other owners.
+func (c *ctx) authorReferencesOriginal(authorID, originalID, editedTweetID string) (bool, error) {
+	used := false
+	err := c.readMimei("", authorID, func(userSid string) error {
+		all, err := c.zrevrange(userSid, userTweetList, 0, -1)
+		if err != nil {
+			return err
+		}
+		for _, pair := range all {
+			if pair.Member == editedTweetID {
+				continue
+			}
+			if pair.Member == originalID {
+				used = true
+				return nil
+			}
+			tweet, err := c.loadTweet(pair.Member)
+			if err != nil {
+				return err
+			}
+			if tweet == nil {
+				return fmt.Errorf("Cannot read authored tweet %s while updating references", pair.Member)
+			}
+			if tweet.originalTweetID() == originalID || tweet.commentRetweetSource().originalTweetID() == originalID {
+				used = true
+				return nil
+			}
+		}
+		return nil
+	})
+	return used, err
 }
 
 // parseBooleanOption reads a flag that must be stated explicitly. Request
@@ -621,22 +728,36 @@ func (c *ctx) deliverQuoteRetweetState(authSid, actorID, retweetID string, retwe
 	c.deliverRetweetState(authSid, actorID, retweetID, originalID, ownerID, originalHost, "")
 }
 
-// Creation and deletion can finish in either order at the peer. Check the
-// actor's committed timeline before and after delivery to settle on membership.
+// Creation, edits and deletion can finish in either order at the peer. Read
+// committed quote targets as well as timeline membership before and after delivery.
 func (c *ctx) deliverRetweetState(authSid, actorID, retweetID, tweetID, authorID, hostID, expectedParentID string) {
-	wanted, err := c.listedInCommitted(actorID, userTweetList, retweetID)
+	wanted, err := c.committedRetweetReferences(actorID, retweetID, tweetID)
 	for err == nil {
 		if _, err = c.delegateRetweet(authSid, actorID, retweetID, tweetID, authorID, hostID, expectedParentID, wanted); err != nil {
 			break
 		}
 		c.infof("retweet record confirmed userId=%s retweetId=%s tweetId=%s present=%t", actorID, retweetID, tweetID, wanted)
-		next, readErr := c.listedInCommitted(actorID, userTweetList, retweetID)
+		next, readErr := c.committedRetweetReferences(actorID, retweetID, tweetID)
 		if readErr == nil && next == wanted {
 			return
 		}
 		wanted, err = next, readErr
 	}
 	c.warnf("retweet update failed after commit userId=%s retweetId=%s tweetId=%s: %v", actorID, retweetID, tweetID, err)
+}
+
+func (c *ctx) committedRetweetReferences(actorID, retweetID, targetID string) (bool, error) {
+	listed, err := c.listedInCommitted(actorID, userTweetList, retweetID)
+	if err != nil || !listed {
+		return false, err
+	}
+	retweet, err := c.loadTweet(retweetID)
+	if err != nil {
+		return false, err
+	}
+	source := retweet.commentRetweetSource()
+	return retweet.originalTweetID() == targetID || retweet.quotedCommentID() == targetID ||
+		source.originalTweetID() == targetID || source.quotedCommentID() == targetID, nil
 }
 
 // A local copy can identify a comment's storage author. Otherwise the recorded

@@ -23,6 +23,7 @@ func entryHealth(c *ctx) (any, error) {
 		// entries on the tweet author's node.
 		"engagementDelegation":        true,
 		"independentSavedTweetWrites": true,
+		"tweetEmbedEditing":           true,
 		// messageDelegation says message_outgoing on the sender's root delivers
 		// the recipient's copy itself, through the peer-only message_incoming.
 		"messageDelegation":    true,

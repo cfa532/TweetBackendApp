@@ -7,6 +7,15 @@ This document describes all endpoints available in the TweetBackendApp server, i
 The `health` endpoint returns capability flags and `buildId`, a SHA-256 ID
 embedded in the staged Go source. Unstamped local source reports `development`.
 
+`tweetEmbedEditing: true` advertises optional `originalTweetId` and
+`originalAuthorId` parameters on `update_tweet` and delegated admin updates.
+Omit both to preserve an existing embed; supply both to add or replace it, or
+two empty strings to remove it. Only top-level tweets support these changes;
+a forwarded comment's source embed cannot be changed. Self-embedding and
+incomplete reference pairs are rejected. The edit commits the author's original
+references and updates the old and new originals' retweet membership after
+commit. Older clients can continue editing text and attachments unchanged.
+
 ## Authentication Endpoints
 
 ### Login
