@@ -858,10 +858,16 @@ func (c *ctx) deleteTweet(userID, tweetAuthorID, tweetID string, updateOriginal 
 		return respErr(err), nil
 	}
 	c.debugf("Delete tweet %s %s", tweetID, jsonStringify(map[string]any(deleted)))
-	if updateOriginal && deleted.originalTweetID() != "" {
+	// The deletion is committed. Publish after replying for every standalone
+	// delete, not only quotes: a slow DHT publish must not make a completed
+	// deletion outlast the client's RPC budget. Account deletion keeps its
+	// synchronous path so no job republishes the account after it is removed.
+	if updateOriginal {
 		c.afterCommit(func(work *ctx) {
 			work.publishCommitted(authSid, userID)
-			work.deliverQuoteRetweetState(authSid, userID, tweetID, deleted, "")
+			if deleted.originalTweetID() != "" {
+				work.deliverQuoteRetweetState(authSid, userID, tweetID, deleted, "")
+			}
 		})
 	} else {
 		c.publishCommitted(authSid, userID)
