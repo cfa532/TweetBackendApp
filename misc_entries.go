@@ -26,7 +26,11 @@ func entryHealth(c *ctx) (any, error) {
 		"tweetEmbedEditing":           true,
 		// messageDelegation says message_outgoing on the sender's root delivers
 		// the recipient's copy itself, through the peer-only message_incoming.
-		"messageDelegation":    true,
+		"messageDelegation": true,
+		// messageHistory says message_conversations, message_history and
+		// message_delete are available, so a client can restore and delete
+		// conversations kept on the user's root node.
+		"messageHistory":       true,
 		"adminTweetDelegation": true,
 		"guestRegistration":    config.allowGuests,
 		"message":              "Server is running",

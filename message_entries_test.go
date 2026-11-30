@@ -1,8 +1,11 @@
 package lapp
 
 import (
+	"slices"
 	"strings"
 	"testing"
+
+	"Leither/lapi"
 )
 
 // message_outgoing on the sender's root stores the sender's copy and delivers
@@ -139,5 +142,213 @@ func TestMessageIncomingPeerGuard(t *testing.T) {
 	}))
 	if m, ok := toMap(ret); ok && mapBool(m, "success") {
 		t.Fatalf("foreign node passed the guard: %#v", ret)
+	}
+}
+
+// The message-store fixture below adds the reads the conversation entries
+// need on top of the shared commentAPI: field listing, plain keys and an
+// oldest-first range.
+
+func (a *commentAPI) Hkeys(mmsid, key string) ([]string, error) {
+	prefix := strings.TrimPrefix(mmsid, "open:") + "/" + key + "/"
+	keys := []string{}
+	for id, present := range a.hashFields {
+		if present && strings.HasPrefix(id, prefix) {
+			keys = append(keys, strings.TrimPrefix(id, prefix))
+		}
+	}
+	return keys, nil
+}
+
+func (a *commentAPI) Set(mmsid, key string, value any) error {
+	a.calls = append(a.calls, "set:"+key)
+	a.hashValues[strings.TrimPrefix(mmsid, "open:")+"/"+key] = value
+	return nil
+}
+
+func (a *commentAPI) Zrange(mmsid, key string, start, stop int) ([]lapi.ScorePair, error) {
+	members := a.members[strings.TrimPrefix(mmsid, "open:")+"/"+key]
+	pairs := make([]lapi.ScorePair, 0, len(members))
+	for i, member := range members {
+		pairs = append(pairs, lapi.ScorePair{Score: memberScore(member, i), Member: member})
+	}
+	return fileScoreRange(pairs, start, stop), nil
+}
+
+const ownerMessageStore = "mid-" + appExtMessage + "-owner_" + userMessageMimei
+
+func messageOwnerAPI() *commentAPI {
+	api := newCommentAPI("nodeA")
+	api.addUser("owner", "nodeA", "uid-owner")
+	api.sessions["owner-session"] = "uid-owner"
+	api.sessions["other-session"] = "uid-other"
+	api.authorSid, api.authorUID = "author-session", "uid-author"
+	api.sessions["author-session"] = "uid-author"
+	return api
+}
+
+func ownerParams(extra map[string]string) map[string]string {
+	params := map[string]string{"userid": "owner", "usersid": "owner-session"}
+	for k, v := range extra {
+		params[k] = v
+	}
+	return params
+}
+
+func storeTestMessage(t *testing.T, api *commentAPI, otherID, requestID string, incoming bool) {
+	t.Helper()
+	c := commentCtx(api, "message_outgoing", nil)
+	msg := map[string]any{"content": requestID, "authorId": "owner", "receiptId": otherID}
+	if incoming {
+		msg["authorId"], msg["receiptId"] = otherID, "owner"
+	}
+	if err := c.storeMessage("author-session", "owner", otherID, requestID, msg, incoming); err != nil {
+		t.Fatalf("storeMessage: %v", err)
+	}
+}
+
+func replyMessages(t *testing.T, ret any) []any {
+	t.Helper()
+	m, ok := toMap(ret)
+	if !ok || !mapBool(m, "success") {
+		t.Fatalf("reply failed: %#v", ret)
+	}
+	list, ok := m["data"].([]any)
+	if !ok {
+		t.Fatalf("reply carries no list: %#v", ret)
+	}
+	return list
+}
+
+func messageContents(list []any) []string {
+	out := []string{}
+	for _, item := range list {
+		m, _ := toMap(item)
+		out = append(out, mapStr(m, "content"))
+	}
+	return out
+}
+
+// Every stored copy, sent or received, lists its conversation, so the chat list
+// can be rebuilt from the server.
+func TestMessageConversationsListsBothDirections(t *testing.T) {
+	api := messageOwnerAPI()
+	storeTestMessage(t, api, "alice", "from-alice", true)
+	storeTestMessage(t, api, "bob", "to-bob-1", false)
+	storeTestMessage(t, api, "bob", "to-bob-2", false)
+
+	ret, err := entryMessageConversations(commentCtx(api, "message_conversations", ownerParams(nil)))
+	if err != nil {
+		t.Fatalf("returned error: %v", err)
+	}
+	got := messageContents(replyMessages(t, ret))
+	slices.Sort(got)
+	if want := []string{"from-alice", "to-bob-2"}; !slices.Equal(got, want) {
+		t.Fatalf("conversations = %v, want newest of each: %v", got, want)
+	}
+}
+
+// A store written before the index existed is indexed once, from the incoming
+// indicator and the request index; a correspondent with no messages left is not.
+func TestMessageConversationsIndexesOlderStore(t *testing.T) {
+	api := messageOwnerAPI()
+	seed := func(otherID, stamp string) {
+		api.list(ownerMessageStore, otherID, stamp)
+		id := ownerMessageStore + "/" + otherID + "/" + stamp
+		api.hashFields[id] = true
+		api.hashValues[id] = map[string]any{"content": otherID + "-" + stamp}
+	}
+	field := func(key, field string) {
+		api.hashFields[ownerMessageStore+"/"+key+"/"+field] = true
+	}
+	seed("alice", "100")
+	field(userLastIncomingMsg, "alice")
+	seed("bob", "200")
+	field(messageRequestStamps, jsonStringify([]any{false, "bob", "req-1"}))
+	field(messageRequestStamps, jsonStringify([]any{false, "gone", "req-2"}))
+
+	ret, _ := entryMessageConversations(commentCtx(api, "message_conversations", ownerParams(nil)))
+	got := messageContents(replyMessages(t, ret))
+	slices.Sort(got)
+	if want := []string{"alice-100", "bob-200"}; !slices.Equal(got, want) {
+		t.Fatalf("conversations = %v, want %v", got, want)
+	}
+	if !hasCall(api, "set:"+userConversationsBuilt) || !hasCall(api, "backup:") {
+		t.Fatalf("index not built and committed, calls: %v", api.calls)
+	}
+	if api.hashFields[ownerMessageStore+"/"+userConversations+"/gone"] {
+		t.Fatalf("a correspondent without messages was indexed")
+	}
+
+	api.calls = nil
+	entryMessageConversations(commentCtx(api, "message_conversations", ownerParams(nil)))
+	if hasCall(api, "set:") || hasCall(api, "backup:") {
+		t.Fatalf("index rebuilt on a second read: %v", api.calls)
+	}
+}
+
+// message_history pages one conversation newest first, without marking it read.
+func TestMessageHistoryPagesNewestFirst(t *testing.T) {
+	api := messageOwnerAPI()
+	storeTestMessage(t, api, "carol", "m1", true)
+	storeTestMessage(t, api, "carol", "m2", false)
+	storeTestMessage(t, api, "carol", "m3", true)
+	api.calls = nil
+
+	page := func(pn string) []string {
+		ret, err := entryMessageHistory(commentCtx(api, "message_history", ownerParams(map[string]string{
+			"otherid": "carol", "pn": pn, "ps": "2",
+		})))
+		if err != nil {
+			t.Fatalf("returned error: %v", err)
+		}
+		return messageContents(replyMessages(t, ret))
+	}
+	if got := page("0"); !slices.Equal(got, []string{"m3", "m2"}) {
+		t.Fatalf("page 0 = %v", got)
+	}
+	if got := page("1"); !slices.Equal(got, []string{"m1"}) {
+		t.Fatalf("page 1 = %v", got)
+	}
+	if hasCall(api, "zadd:") || hasCall(api, "hset:") || hasCall(api, "backup:") {
+		t.Fatalf("history wrote to the store: %v", api.calls)
+	}
+}
+
+// message_delete removes the caller's copy of one conversation and nothing
+// else, and only the account's owner may ask.
+func TestMessageDeleteRemovesOwnCopy(t *testing.T) {
+	api := messageOwnerAPI()
+	storeTestMessage(t, api, "alice", "a1", true)
+	storeTestMessage(t, api, "alice", "a2", false)
+	storeTestMessage(t, api, "bob", "b1", true)
+
+	ret, _ := entryMessageDelete(commentCtx(api, "message_delete", map[string]string{
+		"userid": "owner", "usersid": "other-session", "otherid": "alice",
+	}))
+	if m, ok := toMap(ret); ok && mapBool(m, "success") {
+		t.Fatalf("another account deleted the owner's conversation: %#v", ret)
+	}
+
+	api.calls = nil
+	ret, err := entryMessageDelete(commentCtx(api, "message_delete", ownerParams(map[string]string{"otherid": "alice"})))
+	if m, ok := toMap(ret); err != nil || !ok || !mapBool(m, "success") {
+		t.Fatalf("delete failed: reply=%#v, error=%v", ret, err)
+	}
+	if len(api.members[ownerMessageStore+"/alice"]) != 0 {
+		t.Fatalf("messages left in the conversation: %v", api.members[ownerMessageStore+"/alice"])
+	}
+	for id, present := range api.hashFields {
+		if present && strings.Contains(id, "/alice") && !strings.Contains(id, messageRequestStamps) {
+			t.Fatalf("conversation entry left behind: %s", id)
+		}
+	}
+	if !hasCall(api, "backup:") {
+		t.Fatalf("delete not committed, calls: %v", api.calls)
+	}
+
+	ret, _ = entryMessageConversations(commentCtx(api, "message_conversations", ownerParams(nil)))
+	if got := messageContents(replyMessages(t, ret)); !slices.Equal(got, []string{"b1"}) {
+		t.Fatalf("conversations after delete = %v, want [b1]", got)
 	}
 }

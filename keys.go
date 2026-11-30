@@ -61,6 +61,12 @@ const (
 	userLastFetchMsg = "read_message_indicator"
 	// userLastIncomingMsg marks the newest message delivered to the user.
 	userLastIncomingMsg = "incoming_message_indicator"
+	// userConversations lists every correspondent the user has a stored
+	// conversation with, in either direction: hash other user id -> newest stamp.
+	userConversations = "conversation_index"
+	// userConversationsBuilt is set once the index has been filled from a
+	// message store written before the index existed.
+	userConversationsBuilt = "conversation_index_built"
 )
 
 // Keys inside a tweet's Mimei database. A comment is itself a tweet object and

@@ -73,7 +73,8 @@ Writes to the caller's own data accept `usersid` (`add_tweet`, `update_tweet`,
 `delete_tweet`, `toggle_tweet_privacy`, `toggle_pinned_tweet`,
 `toggle_following`, `block_user`, `remove_blacklisted_relationship`,
 `set_author_core_data`, `set_user_avatar`, `delete_account`,
-`message_outgoing`, `message_fetch`, `share_file`, `pin_ipfs`, `upload_file`,
+`message_outgoing`, `message_fetch`, `message_conversations`, `message_history`,
+`message_delete`, `share_file`, `pin_ipfs`, `upload_file`,
 `add_comment`, `delete_comment`). When present, the session's user must control
 the account named by the request, otherwise the write is refused. A session
 this node does not know fails with the message `Session invalid`; sign in again
@@ -1046,6 +1047,54 @@ conversation read, which writes)
 - `senderid` (string): the correspondent whose messages to fetch
 
 **Output Schema:** Array of message objects
+
+### Message Conversations
+**Endpoint:** `message_conversations` — called on the user's root node
+
+Returns the newest stored message of every conversation the user has, sent or
+received, newest conversation first, so a client can rebuild its chat list
+(after a reinstall, for example). Does not mark anything read. The first call
+on a store written before this entry existed indexes its conversations once,
+which writes. A node advertises the three entries below in `health` as
+`messageHistory: true`.
+
+**Input Parameters:**
+- `aid` (string): App ID
+- `usersid` (string): the user's Leither session on this node
+- `userid` (string): User ID
+
+**Output Schema:** Array of message objects, one per conversation
+
+### Message History
+**Endpoint:** `message_history` — called on the user's root node
+
+Returns one page of a conversation, both directions, newest first. Read-only;
+it does not mark the conversation read.
+
+**Input Parameters:**
+- `aid` (string): App ID
+- `usersid` (string): the user's Leither session on this node
+- `userid` (string): User ID
+- `otherid` (string): the correspondent
+- `pn` (number, default 0): page number, 0 = the newest messages
+- `ps` (number, default 20, at most 100): page size
+
+**Output Schema:** Array of message objects
+
+### Message Delete
+**Endpoint:** `message_delete` — called on the user's root node
+
+Deletes the user's own copy of one conversation: every message in it, both
+directions, and its unread and read state. The correspondent's copy is not
+touched. A later message from either side starts the conversation again.
+
+**Input Parameters:**
+- `aid` (string): App ID
+- `usersid` (string): the user's Leither session on this node
+- `userid` (string): User ID
+- `otherid` (string): the correspondent
+
+**Output Schema:** `{"success": boolean, "data": true}`
 
 ## Utility Endpoints
 

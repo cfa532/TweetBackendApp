@@ -19,9 +19,17 @@
 // A sender whose newest message is later than the last read time has something
 // unread. Timestamps are taken from the node, not the client, so a client with a
 // wrong clock cannot make its messages permanently unread or permanently read.
+//
+// The store cannot enumerate its own keys, so a third index lists the
+// conversations themselves, for restoring a client's chat list:
+//
+//	conversation_index  hash: other user -> newest message timestamp, both directions
 package lapp
 
-import "fmt"
+import (
+	"fmt"
+	"sort"
+)
 
 // messageScanLimit bounds how many messages one fetch returns.
 const messageScanLimit = 1000
@@ -229,18 +237,28 @@ func (c *ctx) storeMessage(authSid, ownerID, otherID, requestID string, msg map[
 		}
 	}
 
+	if err := c.advanceStamp(msgSid, userConversations, otherID, member, stamp); err != nil {
+		return err
+	}
 	if incoming {
-		newest, err := c.hget(msgSid, userLastIncomingMsg, otherID)
-		if err != nil {
+		if err := c.advanceStamp(msgSid, userLastIncomingMsg, otherID, member, stamp); err != nil {
 			return err
-		}
-		if current, _ := toInt64(newest); stamp > current {
-			if err := c.hset(msgSid, userLastIncomingMsg, otherID, member); err != nil {
-				return err
-			}
 		}
 	}
 	return c.backupDelRef(authSid, msgMid, "")
+}
+
+// advanceStamp records member as other's newest stamp in an indicator hash,
+// unless a later one is already there (a retry stores an older message again).
+func (c *ctx) advanceStamp(msgSid, key, otherID, member string, stamp int64) error {
+	newest, err := c.hget(msgSid, key, otherID)
+	if err != nil {
+		return err
+	}
+	if current, _ := toInt64(newest); stamp <= current {
+		return nil
+	}
+	return c.hset(msgSid, key, otherID, member)
 }
 
 func (c *ctx) messageStamp(msgSid, otherID, requestID string, incoming bool) (string, error) {
@@ -438,4 +456,247 @@ func entryMessageFetch(c *ctx) (any, error) {
 		return c.wrapErrList(err), nil
 	}
 	return c.wrapPassthrough(messages), nil
+}
+
+// ---------------------------------------------------------------------------
+// message_conversations
+// ---------------------------------------------------------------------------
+
+// openOwnMessageStore opens the caller's message store for an entry that only
+// the account's owner may use, on its root node, where the store is written.
+func (c *ctx) openOwnMessageStore(userID string) (authSid, msgMid, msgSid string, err error) {
+	if err = c.requireRootNode(userID); err != nil {
+		return
+	}
+	if err = c.requireOwner(userID); err != nil {
+		return
+	}
+	if authSid, err = c.authSid(); err != nil {
+		return
+	}
+	if msgMid, err = c.messageMimeiID(authSid, userID); err != nil {
+		return
+	}
+	msgSid, err = c.openMimei(authSid, msgMid, verCur)
+	return
+}
+
+// buildConversationIndex fills conversation_index once for a store written
+// before the index existed. Correspondents come from the two places that name
+// them: the incoming indicator (everyone who ever sent the user a message) and
+// the request index (every copy stored with a request ID, in either direction).
+// Only a correspondent with messages still stored is listed. It reports whether
+// it wrote anything, so the caller knows to commit.
+func (c *ctx) buildConversationIndex(msgSid string) (bool, error) {
+	built, err := c.getValue(msgSid, userConversationsBuilt)
+	if err != nil || built != nil {
+		return false, err
+	}
+
+	others := map[string]bool{}
+	senders, err := c.hkeys(msgSid, userLastIncomingMsg)
+	if err != nil {
+		return false, err
+	}
+	for _, sender := range senders {
+		others[sender] = true
+	}
+	requests, err := c.hkeys(msgSid, messageRequestStamps)
+	if err != nil {
+		return false, err
+	}
+	for _, request := range requests {
+		// Written by messageStamp as [incoming, otherID, requestID].
+		parts, err := jsonParseArray(request)
+		if err != nil || len(parts) != 3 {
+			return false, fmt.Errorf("Invalid message request key %q", request)
+		}
+		others[toString(parts[1])] = true
+	}
+
+	for otherID := range others {
+		newest, err := c.zrevrange(msgSid, otherID, 0, 0)
+		if err != nil {
+			return false, err
+		}
+		if len(newest) == 0 {
+			continue
+		}
+		if err := c.advanceStamp(msgSid, userConversations, otherID, newest[0].Member, newest[0].Score); err != nil {
+			return false, err
+		}
+	}
+	return true, c.setValue(msgSid, userConversationsBuilt, true)
+}
+
+// entryMessageConversations returns the newest message of every conversation
+// stored for the user, newest conversation first — what a client needs to
+// rebuild its chat list. It does not mark anything read.
+func entryMessageConversations(c *ctx) (any, error) {
+	userID := c.str("userid")
+	authSid, msgMid, msgSid, err := c.openOwnMessageStore(userID)
+	if err != nil {
+		return c.wrapErrList(err), nil
+	}
+	defer c.closeMimei(msgSid)
+
+	wrote, err := c.buildConversationIndex(msgSid)
+	if err != nil {
+		return c.wrapErrList(err), nil
+	}
+	if wrote {
+		if err := c.backupDelRef(authSid, msgMid, ""); err != nil {
+			return c.wrapErrList(err), nil
+		}
+	}
+
+	others, err := c.hkeys(msgSid, userConversations)
+	if err != nil {
+		return c.wrapErrList(err), nil
+	}
+	type newestMessage struct {
+		stamp   int64
+		message any
+	}
+	newestMessages := []newestMessage{}
+	for _, otherID := range others {
+		newest, err := c.zrevrange(msgSid, otherID, 0, 0)
+		if err != nil {
+			return c.wrapErrList(err), nil
+		}
+		if len(newest) == 0 {
+			continue
+		}
+		message, err := c.hget(msgSid, otherID, newest[0].Member)
+		if err != nil {
+			return c.wrapErrList(err), nil
+		}
+		if message == nil {
+			continue
+		}
+		newestMessages = append(newestMessages, newestMessage{newest[0].Score, message})
+	}
+	sort.Slice(newestMessages, func(i, j int) bool {
+		return newestMessages[i].stamp > newestMessages[j].stamp
+	})
+	messages := make([]any, 0, len(newestMessages))
+	for _, m := range newestMessages {
+		messages = append(messages, m.message)
+	}
+	return c.wrapPassthrough(messages), nil
+}
+
+// ---------------------------------------------------------------------------
+// message_history
+// ---------------------------------------------------------------------------
+
+// messageHistoryMaxPage bounds one page of message_history.
+const messageHistoryMaxPage = 100
+
+// entryMessageHistory returns one page of a conversation, both directions,
+// newest first: page pn holds messages pn*ps .. pn*ps+ps-1 counting back from
+// the newest. It does not mark anything read; message_fetch still does that.
+func entryMessageHistory(c *ctx) (any, error) {
+	userID := c.str("userid")
+	otherID := c.str("otherid")
+	if otherID == "" {
+		return c.wrapErrList(fmt.Errorf("Missing otherid")), nil
+	}
+	pn := int(c.intParam("pn", 0))
+	ps := int(c.intParam("ps", 20))
+	if pn < 0 || ps < 1 || ps > messageHistoryMaxPage {
+		return c.wrapErrList(fmt.Errorf("Invalid page")), nil
+	}
+
+	_, _, msgSid, err := c.openOwnMessageStore(userID)
+	if err != nil {
+		return c.wrapErrList(err), nil
+	}
+	defer c.closeMimei(msgSid)
+
+	start := pn * ps
+	stamps, err := c.zrevrange(msgSid, otherID, start, start+ps-1)
+	if err != nil {
+		return c.wrapErrList(err), nil
+	}
+	messages := []any{}
+	for _, stamp := range stamps {
+		message, err := c.hget(msgSid, otherID, stamp.Member)
+		if err != nil {
+			return c.wrapErrList(err), nil
+		}
+		if message == nil {
+			continue
+		}
+		messages = append(messages, message)
+	}
+	return c.wrapPassthrough(messages), nil
+}
+
+// ---------------------------------------------------------------------------
+// message_delete
+// ---------------------------------------------------------------------------
+
+// entryMessageDelete deletes the caller's copy of one conversation: every
+// message in it, both directions, and its entries in the conversation, unread
+// and read indicators. The correspondent's copy is theirs and is untouched; a
+// later message from either side starts the conversation again.
+//
+// The request index is left alone: it only maps a send's request ID to its
+// stamp so a retry is not stored twice, and it lists no conversation once the
+// conversation's messages are gone.
+func entryMessageDelete(c *ctx) (any, error) {
+	userID := c.str("userid")
+	otherID := c.str("otherid")
+	if otherID == "" {
+		return c.wrapErrBool(fmt.Errorf("Missing otherid")), nil
+	}
+
+	authSid, msgMid, msgSid, err := c.openOwnMessageStore(userID)
+	if err != nil {
+		return c.wrapErrBool(err), nil
+	}
+	defer c.closeMimei(msgSid)
+
+	// Build the index first, so a store written before it cannot list this
+	// conversation again from the request index afterwards.
+	if _, err := c.buildConversationIndex(msgSid); err != nil {
+		return c.wrapErrBool(err), nil
+	}
+
+	stamps, err := c.zrange(msgSid, otherID, 0, -1)
+	if err != nil {
+		return c.wrapErrBool(err), nil
+	}
+	members := make([]string, 0, len(stamps))
+	for _, stamp := range stamps {
+		members = append(members, stamp.Member)
+	}
+	fields, err := c.hkeys(msgSid, otherID)
+	if err != nil {
+		return c.wrapErrBool(err), nil
+	}
+	if len(members) > 0 {
+		if err := c.zrem(msgSid, otherID, members...); err != nil {
+			return c.wrapErrBool(err), nil
+		}
+	}
+	if len(fields) > 0 {
+		if err := c.hdel(msgSid, otherID, fields...); err != nil {
+			return c.wrapErrBool(err), nil
+		}
+	}
+	if err := c.hdel(msgSid, userConversations, otherID); err != nil {
+		return c.wrapErrBool(err), nil
+	}
+	if err := c.hdel(msgSid, userLastIncomingMsg, otherID); err != nil {
+		return c.wrapErrBool(err), nil
+	}
+	if err := c.zrem(msgSid, userLastFetchMsg, otherID); err != nil {
+		return c.wrapErrBool(err), nil
+	}
+	if err := c.backupDelRef(authSid, msgMid, ""); err != nil {
+		return c.wrapErrBool(err), nil
+	}
+	return c.wrapPassthrough(true), nil
 }

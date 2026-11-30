@@ -131,7 +131,8 @@ func (a *commentAPI) Get(mmsid, key string) (any, error) {
 	if key == tweetContentKey {
 		return a.tweets[mid], nil
 	}
-	return nil, nil
+	// Plain keys written through Set (see message_entries_test.go).
+	return a.hashValues[mid+"/"+key], nil
 }
 
 // MiMeiSync stands in for the network pull that brings an absent account
@@ -191,13 +192,23 @@ func (a *commentAPI) Zadd(mmsid, key string, args ...lapi.ScorePair) (int64, err
 	}
 	return int64(len(args)), nil
 }
+
+// Members are ordered by insertion, so the most recently added is the newest.
+// A numeric member (a message stamp) is its own score, as in the message store.
 func (a *commentAPI) Zrevrange(mmsid, key string, start, stop int) ([]lapi.ScorePair, error) {
 	members := a.members[strings.TrimPrefix(mmsid, "open:")+"/"+key]
 	pairs := make([]lapi.ScorePair, 0, len(members))
 	for i := len(members) - 1; i >= 0; i-- {
-		pairs = append(pairs, lapi.ScorePair{Score: int64(i), Member: members[i]})
+		pairs = append(pairs, lapi.ScorePair{Score: memberScore(members[i], i), Member: members[i]})
 	}
-	return pairs, nil
+	return fileScoreRange(pairs, start, stop), nil
+}
+
+func memberScore(member string, index int) int64 {
+	if n, ok := toInt64(member); ok {
+		return n
+	}
+	return int64(index)
 }
 func (a *commentAPI) Zcard(mmsid, key string) (int64, error) { return 3, nil }
 func (a *commentAPI) MMAddRef(sid, mid string, fileids ...string) (int, error) {

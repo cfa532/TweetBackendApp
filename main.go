@@ -210,10 +210,13 @@ func entryTable() map[string]entryFunc {
 		"remove_blacklisted_relationship": entryRemoveBlacklistedRelationship,
 
 		// Messaging
-		"message_check":    entryMessageCheck,
-		"message_fetch":    entryMessageFetch,
-		"message_incoming": entryMessageIncoming,
-		"message_outgoing": entryMessageOutgoing,
+		"message_check":         entryMessageCheck,
+		"message_fetch":         entryMessageFetch,
+		"message_incoming":      entryMessageIncoming,
+		"message_outgoing":      entryMessageOutgoing,
+		"message_conversations": entryMessageConversations,
+		"message_history":       entryMessageHistory,
+		"message_delete":        entryMessageDelete,
 
 		// Nodes and providers
 		"get_node_ip":      entryGetNodeIP,
