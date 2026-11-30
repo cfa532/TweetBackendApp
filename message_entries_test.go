@@ -166,6 +166,11 @@ func (a *commentAPI) Set(mmsid, key string, value any) error {
 	return nil
 }
 
+func (a *commentAPI) Zrevrangebyscore(mmsid, key string, min, max int64, offset, count int) ([]lapi.ScorePair, error) {
+	pairs, _ := a.Zrevrange(mmsid, key, 0, -1)
+	return fileScoreWindow(pairs, min, max, offset, count), nil
+}
+
 func (a *commentAPI) Zrange(mmsid, key string, start, stop int) ([]lapi.ScorePair, error) {
 	members := a.members[strings.TrimPrefix(mmsid, "open:")+"/"+key]
 	pairs := make([]lapi.ScorePair, 0, len(members))
@@ -312,6 +317,33 @@ func TestMessageHistoryPagesNewestFirst(t *testing.T) {
 	}
 	if hasCall(api, "zadd:") || hasCall(api, "hset:") || hasCall(api, "backup:") {
 		t.Fatalf("history wrote to the store: %v", api.calls)
+	}
+}
+
+// With before, history pages back from the newest message stored before that
+// time, whatever the client already holds.
+func TestMessageHistoryPagesBeforeTime(t *testing.T) {
+	api := messageOwnerAPI()
+	for _, stamp := range []string{"100", "200", "300", "400"} {
+		api.list(ownerMessageStore, "carol", stamp)
+		id := ownerMessageStore + "/carol/" + stamp
+		api.hashFields[id] = true
+		api.hashValues[id] = map[string]any{"content": stamp}
+	}
+	page := func(before, pn string) []string {
+		ret, _ := entryMessageHistory(commentCtx(api, "message_history", ownerParams(map[string]string{
+			"otherid": "carol", "before": before, "pn": pn, "ps": "2",
+		})))
+		return messageContents(replyMessages(t, ret))
+	}
+	if got := page("300", "0"); !slices.Equal(got, []string{"200", "100"}) {
+		t.Fatalf("before 300 = %v, want [200 100]", got)
+	}
+	if got := page("301", "1"); !slices.Equal(got, []string{"100"}) {
+		t.Fatalf("before 301, page 1 = %v, want [100]", got)
+	}
+	if got := page("100", "0"); len(got) != 0 {
+		t.Fatalf("before the first message = %v, want none", got)
 	}
 }
 

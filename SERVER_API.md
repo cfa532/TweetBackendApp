@@ -1078,6 +1078,9 @@ it does not mark the conversation read.
 - `otherid` (string): the correspondent
 - `pn` (number, default 0): page number, 0 = the newest messages
 - `ps` (number, default 20, at most 100): page size
+- `before` (number, optional): milliseconds; pages count back from the newest
+  message stored before this time instead of from the newest overall. A client
+  passes its oldest message's timestamp to page back past what it holds.
 
 **Output Schema:** Array of message objects
 

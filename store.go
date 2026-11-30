@@ -396,30 +396,14 @@ func (c *ctx) zrange(mmsid, key string, start, stop int) ([]lapi.ScorePair, erro
 	return pairs, nil
 }
 
-// zrangebyscore lists members within a score window.
+// zrangebyscore lists members within a score window, oldest first.
 func (c *ctx) zrangebyscore(mmsid, key string, min, max int64, offset, count int) ([]lapi.ScorePair, error) {
 	if f := c.files[mmsid]; f != nil {
 		pairs, err := c.fileScores(f, key, false)
 		if err != nil {
 			return nil, err
 		}
-		out := []lapi.ScorePair{}
-		for _, pair := range pairs {
-			if pair.Score >= min && pair.Score <= max {
-				out = append(out, pair)
-			}
-		}
-		if offset < 0 {
-			offset = 0
-		}
-		if offset >= len(out) || count == 0 {
-			return []lapi.ScorePair{}, nil
-		}
-		out = out[offset:]
-		if count > 0 && len(out) > count {
-			out = out[:count]
-		}
-		return out, nil
+		return fileScoreWindow(pairs, min, max, offset, count), nil
 	}
 
 	pairs, err := c.api.Zrangebyscore(mmsid, key, min, max, offset, count)
@@ -427,6 +411,45 @@ func (c *ctx) zrangebyscore(mmsid, key string, min, max int64, offset, count int
 		return nil, fmt.Errorf("Zrangebyscore(%s): %v", key, err)
 	}
 	return pairs, nil
+}
+
+// zrevrangebyscore lists members within a score window, newest first.
+func (c *ctx) zrevrangebyscore(mmsid, key string, min, max int64, offset, count int) ([]lapi.ScorePair, error) {
+	if f := c.files[mmsid]; f != nil {
+		pairs, err := c.fileScores(f, key, true)
+		if err != nil {
+			return nil, err
+		}
+		return fileScoreWindow(pairs, min, max, offset, count), nil
+	}
+
+	pairs, err := c.api.Zrevrangebyscore(mmsid, key, min, max, offset, count)
+	if err != nil {
+		return nil, fmt.Errorf("Zrevrangebyscore(%s): %v", key, err)
+	}
+	return pairs, nil
+}
+
+// fileScoreWindow applies a score window and an offset/count page to File
+// sorted-set members already in the order the caller wants.
+func fileScoreWindow(pairs []lapi.ScorePair, min, max int64, offset, count int) []lapi.ScorePair {
+	out := []lapi.ScorePair{}
+	for _, pair := range pairs {
+		if pair.Score >= min && pair.Score <= max {
+			out = append(out, pair)
+		}
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	if offset >= len(out) || count == 0 {
+		return []lapi.ScorePair{}
+	}
+	out = out[offset:]
+	if count > 0 && len(out) > count {
+		out = out[:count]
+	}
+	return out
 }
 
 // members extracts the member ids from score pairs.

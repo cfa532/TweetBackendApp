@@ -29,6 +29,8 @@ package lapp
 import (
 	"fmt"
 	"sort"
+
+	"Leither/lapi"
 )
 
 // messageScanLimit bounds how many messages one fetch returns.
@@ -595,7 +597,10 @@ const messageHistoryMaxPage = 100
 
 // entryMessageHistory returns one page of a conversation, both directions,
 // newest first: page pn holds messages pn*ps .. pn*ps+ps-1 counting back from
-// the newest. It does not mark anything read; message_fetch still does that.
+// the newest. With before (milliseconds), the count starts at the newest
+// message stored before that time instead, so a client can page back from the
+// oldest message it holds without its cache lining up with the store. It does
+// not mark anything read; message_fetch still does that.
 func entryMessageHistory(c *ctx) (any, error) {
 	userID := c.str("userid")
 	otherID := c.str("otherid")
@@ -604,7 +609,8 @@ func entryMessageHistory(c *ctx) (any, error) {
 	}
 	pn := int(c.intParam("pn", 0))
 	ps := int(c.intParam("ps", 20))
-	if pn < 0 || ps < 1 || ps > messageHistoryMaxPage {
+	before := c.intParam("before", 0)
+	if pn < 0 || ps < 1 || ps > messageHistoryMaxPage || before < 0 {
 		return c.wrapErrList(fmt.Errorf("Invalid page")), nil
 	}
 
@@ -615,7 +621,12 @@ func entryMessageHistory(c *ctx) (any, error) {
 	defer c.closeMimei(msgSid)
 
 	start := pn * ps
-	stamps, err := c.zrevrange(msgSid, otherID, start, start+ps-1)
+	var stamps []lapi.ScorePair
+	if before > 0 {
+		stamps, err = c.zrevrangebyscore(msgSid, otherID, 0, before-1, start, ps)
+	} else {
+		stamps, err = c.zrevrange(msgSid, otherID, start, start+ps-1)
+	}
 	if err != nil {
 		return c.wrapErrList(err), nil
 	}
