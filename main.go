@@ -162,6 +162,7 @@ func entryTable() map[string]entryFunc {
 		"sync_user":            entrySyncUser,
 		"resync_user":          entryResyncUser,
 		"verify_agent_token":   entryVerifyAgentToken,
+		"reset_password":       entryResetPassword,
 
 		// Tweets
 		"add_tweet":                  entryAddTweet,

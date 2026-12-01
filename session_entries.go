@@ -227,10 +227,15 @@ func (c *ctx) loadNodeConfig() (nodeConfig, error) {
 	return config, nil
 }
 
-// nodeConfigPath finds tweet.node.json in the Leither root, which is where the
+// nodeConfigPath finds tweet.node.json in the Leither root.
+func nodeConfigPath() string { return leitherRootFile(nodeConfigFile) }
+
+// leitherRootFile finds a file in the Leither root, which is where the
 // executable lives and normally also the working directory. Empty when the
-// file does not exist.
-func nodeConfigPath() string {
+// file does not exist. Files here are written by people with access to the
+// machine (tweet.node.json, the password reset request), which is what gives
+// them authority.
+func leitherRootFile(name string) string {
 	directories := []string{}
 	if executable, err := os.Executable(); err == nil {
 		if cut := strings.LastIndexAny(executable, "/\\"); cut > 0 {
@@ -241,7 +246,7 @@ func nodeConfigPath() string {
 		directories = append(directories, working)
 	}
 	for _, directory := range directories {
-		path := directory + "/" + nodeConfigFile
+		path := directory + "/" + name
 		if info, err := os.Stat(path); err == nil && info.Mode().IsRegular() {
 			return path
 		}
