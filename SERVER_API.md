@@ -117,6 +117,11 @@ the node's owners have run `tweet-owner.sh --guests deny`.
 
 ### Account locks
 
+Published to the debug app only (`twbe` 1850). No client sends `deviceid` yet.
+Design, limits and deferred work are in the data contract
+(`Leither/cfa532-docs/integrations/tweet/DATA_AND_SYNC_CONTRACT.md`, "Account
+Locks and Device Bans").
+
 - The operator of admin's root node runs `tweet-lock-account.sh <username>`.
   Its `lock_account` entry acts only while the script's request file is beside
   the Leither executable, so a network call does nothing.

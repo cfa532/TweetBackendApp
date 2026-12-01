@@ -228,6 +228,16 @@ local-mode limit only — it works in container mode. Test those with `--id`:
 ./Leither lpki runapp --id d4lRyhABgqOnqY4bURSm_T-4FZ4 check_upgrade --app-ver last -a gen8.key
 ```
 
+In `--id` mode the semicolon rule of item 4 does not hold. The CLI appends `-r`
+to the `/entry` URL as it is, so separate parameters with `&` and URL-encode
+values such as JSON (observed on V0.24.76–V0.24.78, 2026-12-01). `--json` wraps
+the reply as `{"data":{"result":"<entry reply>"}}`, which scripts can parse:
+
+```bash
+./Leither lpki runapp --id d4lRyhABgqOnqY4bURSm_T-4FZ4 get_userid --app-ver last \
+  -r "username=admin&version=v2" -a gen8.key --json -Q
+```
+
 **6. A request with no entry is the web root, not an error.** When a browser
 opens the domain, Leither renders `~/demo/temp.html` (a Go template filled with
 `{{.MID}}` and the provider `{{.Addrs}}`), and the page then fetches

@@ -27,6 +27,11 @@ Upgrade: hdF-zawE_0MH0TSVuBvAU_yA0HA
 
 Admin: minipc, uTE6yhCWGLlkK6KGI9iMkOFZGGv
 
+`admin` account (2026-12-01): `iFG4GC9r0fF22jYBCkuPThybzwO`, root **tahoe**
+(`1-U-7NvW2hOWmyoiipkzno65so-`, Leither in `/usr/local/darwin`), minipc second.
+gen8 did not resolve `uTE6yhCWGLlkK6KGI9iMkOFZGGv` as a user. Run
+`tweet-lock-account.sh` on the `admin` account's root.
+
 ## Release:
 
 App mid: heWgeGkeBX2gaENbIBS_Iy1mdTS
@@ -34,6 +39,10 @@ App mid: heWgeGkeBX2gaENbIBS_Iy1mdTS
 Upgrade: 9OCLYP-SXzen3e171-Ei_6N3Gwl
 
 Admin: minipc, mwmQCHCEHClCIJy-bItx5ALAhq9
+
+`admin` account (2026-12-01): `mKOihoVuFnQ2xt33R51KTQXSBkX`, root **minipc**
+(`5TVMyFk-DsUH8n_FeF927OEoZSZ`, Leither in `/home/pi/tweet`). Run
+`tweet-lock-account.sh` there.
 
     func registerUser(
         username: String,
