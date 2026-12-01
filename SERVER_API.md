@@ -115,6 +115,23 @@ arrangement as `commentDelegation: true`.
 `register` is refused with `This node does not accept new registrations` when
 the node's owners have run `tweet-owner.sh --guests deny`.
 
+### Account locks
+
+- The operator of admin's root node runs `tweet-lock-account.sh <username>`.
+  Its `lock_account` entry acts only while the script's request file is beside
+  the Leither executable, so a network call does nothing.
+- The peer-only `apply_account_lock` runs on the account's root and sets
+  `locked: true` and `lockedAt` on the account. The peer-only
+  `get_device_registration` runs on the node named by the account's
+  `registeredOn` and returns the device fingerprint it recorded. Both admit only
+  admin's root node.
+- A locked account is refused by `login` and by every write to its own data
+  with `This account is locked`. Admin moderation and other users' reads are
+  unaffected.
+- Admin's root adds the fingerprint to a published ban list that every node
+  reads before `register`. A banned device gets
+  `This device cannot register a new account`.
+
 ### Register
 **Endpoint:** `register`
 
@@ -122,6 +139,11 @@ the node's owners have run `tweet-owner.sh --guests deny`.
 - `aid` (string): App ID assigned by Leither upon publication
 - `user` (string): JSON string containing user object
 - `followings` (string): JSON string containing array of user IDs to follow
+- `deviceid` (string, optional, at most 128 characters): a stable id for the
+  installation (iOS: a random id kept in the Keychain on this device only;
+  Android: `ANDROID_ID`; web: a random id in browser storage). The node keeps
+  only a fingerprint of it, privately, and sets `registeredOn` on the account.
+  Optional until every client sends it.
 
 **User Object Schema:**
 ```json

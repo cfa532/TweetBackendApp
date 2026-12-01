@@ -279,6 +279,9 @@ func redactParam(key, value string) string {
 		// A user session is a bearer credential for as long as it lives, and
 		// so is a node app code on the node that minted it.
 		return redactedMark
+	case "deviceid":
+		// Only its fingerprint is kept (account_lock_entries.go).
+		return redactedMark
 	case "user":
 		// A user object carries the password as a field.
 		return redactJSONFields(value, "password")

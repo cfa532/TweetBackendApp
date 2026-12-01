@@ -164,6 +164,11 @@ func entryTable() map[string]entryFunc {
 		"verify_agent_token":   entryVerifyAgentToken,
 		"reset_password":       entryResetPassword,
 
+		// Account locks (account_lock_entries.go)
+		"lock_account":            entryLockAccount,
+		"apply_account_lock":      entryApplyAccountLock,
+		"get_device_registration": entryGetDeviceRegistration,
+
 		// Tweets
 		"add_tweet":                  entryAddTweet,
 		"retweet_comment":            entryAddTweet,

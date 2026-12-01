@@ -72,7 +72,22 @@ func (c *ctx) callerUID() (string, error) {
 
 // requireOwner rejects a write whose caller does not control the account that
 // owns the data. ownerID is the account the entry is about to write to.
+//
+// Every write an account makes to its own data passes here or through
+// requireBoundOwner, so this is also where a locked account is stopped. The
+// account is loaded before the session is looked at, because a request without
+// a session must be refused for a locked account too.
 func (c *ctx) requireOwner(ownerID string) error {
+	owner, err := c.loadUser(ownerID)
+	if err != nil {
+		return err
+	}
+	if owner == nil {
+		return fmt.Errorf("User not found")
+	}
+	if owner.locked() {
+		return fmt.Errorf(errAccountLocked)
+	}
 	callerUID, err := c.callerUID()
 	if err != nil {
 		return err
@@ -83,19 +98,15 @@ func (c *ctx) requireOwner(ownerID string) error {
 		}
 		return nil
 	}
-	owner, err := c.loadUser(ownerID)
-	if err != nil {
-		return err
-	}
-	if owner == nil {
-		return fmt.Errorf("User not found")
-	}
 	return c.checkOwnerUID(owner, ownerID, callerUID, ownerSessionRequired())
 }
 
 // requireBoundOwner is used for operations that need verified identity even
 // during the legacy-write rollout.
 func (c *ctx) requireBoundOwner(owner userObj, ownerID string) error {
+	if owner.locked() {
+		return fmt.Errorf(errAccountLocked)
+	}
 	callerUID, err := c.callerUID()
 	if err != nil {
 		return err
@@ -230,6 +241,27 @@ func (c *ctx) loadNodeConfig() (nodeConfig, error) {
 // nodeConfigPath finds tweet.node.json in the Leither root.
 func nodeConfigPath() string { return leitherRootFile(nodeConfigFile) }
 
+// readOperatorRequest reads a request an operator script left in the Leither
+// root for the entry it is about to call (tweet-reset-password.sh,
+// tweet-lock-account.sh). A network caller cannot create the file, so its
+// presence is the operator's authority. nil, without an error, when there is
+// no such request.
+func readOperatorRequest(name string) (map[string]any, error) {
+	path := leitherRootFile(name)
+	if path == "" {
+		return nil, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %v", name, err)
+	}
+	request, err := jsonParseObject(string(data))
+	if err != nil {
+		return nil, fmt.Errorf("invalid %s: %v", name, err)
+	}
+	return request, nil
+}
+
 // leitherRootFile finds a file in the Leither root, which is where the
 // executable lives and normally also the working directory. Empty when the
 // file does not exist. Files here are written by people with access to the
@@ -309,6 +341,9 @@ func (c *ctx) sessionLogin() (any, error) {
 		user, err = c.storedUser(authSid, userID)
 		if err != nil {
 			return c.wrapErrStatus(err), nil
+		}
+		if user.locked() {
+			return c.wrapErrStatus(fmt.Errorf(errAccountLocked)), nil
 		}
 		if user.authUID() != callerUID {
 			if err := c.bindAccount(authSid, user, callerUID, isOwner); err != nil {

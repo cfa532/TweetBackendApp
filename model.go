@@ -26,6 +26,14 @@ func (u userObj) password() string { return mapStr(u, "password") }
 func (u userObj) authUID() string { return mapStr(u, "authUid") }
 func (u userObj) avatar() string  { return mapStr(u, "avatar") }
 
+// locked is set by admin (tweet-lock-account.sh). A locked account cannot sign
+// in or write.
+func (u userObj) locked() bool { return mapBool(u, "locked") }
+
+// registeredOn names the node holding the device fingerprint recorded when
+// the account registered; empty when none was recorded.
+func (u userObj) registeredOn() string { return mapStr(u, "registeredOn") }
+
 // hostIDs lists the nodes that hold this user. The first entry is the root
 // node, the authoritative write location; later entries are access nodes
 // serving a synchronised copy.

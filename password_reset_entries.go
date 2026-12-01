@@ -9,30 +9,21 @@
 //
 // Only the account's stored password id changes here. The password Leither
 // keeps for a bound account's guest identity is not the MApp's to change; the
-// script sets it with "Leither user setinfo", using the authUid returned here.
+// script sets it with SetUserInfo under the node's identity (lpki runscript),
+// using the authUid returned here.
 package lapp
-
-import (
-	"fmt"
-	"os"
-)
 
 // passwordResetFile is the operator's request: {"username": ..., "password": ...}.
 const passwordResetFile = "tweet.password-reset.json"
 
 func entryResetPassword(c *ctx) (any, error) {
 	username := c.str("username")
-	path := leitherRootFile(passwordResetFile)
-	if path == "" {
+	request, err := readOperatorRequest(passwordResetFile)
+	if err != nil {
+		return respErr(err), nil
+	}
+	if request == nil {
 		return respFail("No password reset was requested on this node"), nil
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return respErr(fmt.Errorf("read %s: %v", passwordResetFile, err)), nil
-	}
-	request, err := jsonParseObject(string(data))
-	if err != nil {
-		return respErr(fmt.Errorf("invalid %s: %v", passwordResetFile, err)), nil
 	}
 	password := mapStr(request, "password")
 	if !validUsername(username) || mapStr(request, "username") != username || password == "" {

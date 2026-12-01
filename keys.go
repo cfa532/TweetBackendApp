@@ -100,6 +100,9 @@ const (
 	rightUserObject uint64 = 0x07276704
 	// rightAppData is used for application-owned data areas.
 	rightAppData uint64 = 0x07276705
+	// rightPrivate gives guests no access (Guest byte 0), for data a node keeps
+	// to itself. The author always passes.
+	rightPrivate uint64 = 0x072f6f00
 )
 
 // Mimei versions. Writes go to "cur"; reads go to "last", the most recent

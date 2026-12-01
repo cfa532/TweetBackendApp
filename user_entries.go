@@ -143,6 +143,10 @@ func entryRegister(c *ctx) (any, error) {
 		return fail(fmt.Errorf("This username is reserved")), nil
 	}
 	delete(user, "adminTweetAccessRevoked")
+	// Set by this node and by admin, never by the client.
+	delete(user, "locked")
+	delete(user, "lockedAt")
+	delete(user, "registeredOn")
 	// Registering is how a guest gets an account; an owner's is created when
 	// their device is paired (see sessionLogin).
 	config, err := c.loadNodeConfig()
@@ -170,6 +174,35 @@ func entryRegister(c *ctx) (any, error) {
 
 	if exists {
 		return fail(fmt.Errorf("Username is taken")), nil
+	}
+
+	// A device that belonged to a locked account may not register again. The
+	// fingerprint is recorded on this node before the account exists, so every
+	// account registered with a device can have that device banned.
+	deviceID := c.str("deviceid")
+	if deviceID == "" && deviceIDRequired() {
+		return fail(fmt.Errorf("Missing device ID")), nil
+	}
+	if len(deviceID) > maxDeviceIDLen {
+		return fail(fmt.Errorf("Invalid device ID")), nil
+	}
+	if deviceID != "" {
+		fingerprint, err := c.deviceFingerprint(authSid, deviceID)
+		if err != nil {
+			return fail(err), nil
+		}
+		banned, err := c.isDeviceBanned(authSid, fingerprint)
+		if err != nil {
+			return fail(err), nil
+		}
+		if banned {
+			c.infof("registration of %s refused: device banned", user.username())
+			return fail(fmt.Errorf("This device cannot register a new account")), nil
+		}
+		if err := c.recordDeviceRegistration(authSid, userMid, fingerprint); err != nil {
+			return fail(err), nil
+		}
+		user["registeredOn"] = c.nodeID()
 	}
 
 	// The caller's Leither session, when there is one, becomes the identity
@@ -298,6 +331,9 @@ func entryLogin(c *ctx) (any, error) {
 	userID, user, err := c.authenticate(authSid, c.str("username"), c.str("password"))
 	if err != nil {
 		return c.wrapErrStatus(err), nil
+	}
+	if user.locked() {
+		return c.wrapErrStatus(fmt.Errorf(errAccountLocked)), nil
 	}
 
 	// Authenticated from here on.
