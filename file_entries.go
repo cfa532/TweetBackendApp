@@ -445,8 +445,11 @@ const (
 	upgradePackageSHA  = "505dfa53bd7ef93df69d0871f4adba29ce4a1431f0552bd4fc89a12e167c64f1"
 	// upgradeMission is how insistent the prompt is: minor, major or critical.
 	upgradeMission = "minor"
-	// upgradeDomain is the base host used for deep links and sharing.
-	upgradeDomain = "t1.www33.shop"
+	// upgradeDomain is the HTTPS share/app-link host clients put in shared
+	// links (no scheme; clients add https://). It is a dtweet Worker domain,
+	// not the browser app host: the Worker redirects browsers to the HTTP app
+	// host it is configured with, so a browser-host move does not change this.
+	upgradeDomain = "share.inoku.uk"
 )
 
 // entryCheckUpgrade tells a client whether a newer build exists and where to
