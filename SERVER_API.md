@@ -74,7 +74,7 @@ Writes to the caller's own data accept `usersid` (`add_tweet`, `update_tweet`,
 `toggle_following`, `block_user`, `remove_blacklisted_relationship`,
 `set_author_core_data`, `set_user_avatar`, `delete_account`,
 `message_outgoing`, `message_fetch`, `message_conversations`, `message_history`,
-`message_delete`, `share_file`, `pin_ipfs`, `upload_file`,
+`message_delete`, `pin_ipfs`, `upload_file`,
 `add_comment`, `delete_comment`). When present, the session's user must control
 the account named by the request, otherwise the write is refused. A session
 this node does not know fails with the message `Session invalid`; sign in again
@@ -866,39 +866,6 @@ bare client call is refused with `Not called from a peer node`.
 - `cid` (string): IPFS content identifier
 
 **Output Schema:** No specific return value
-
-### Share File
-**Endpoint:** `share_file`
-
-**Input Parameters:**
-- `aid` (string): App ID
-- `userid` (string): User ID
-- `fileid` (string): File ID to share
-
-**Output Schema:** No specific return value
-
-### Get Shared File
-**Endpoint:** `get_shared_file`
-
-**Input Parameters:**
-- `aid` (string): App ID
-- `userid` (string): User ID
-
-**Output Schema:** Array of shared file objects
-
-### Get Shared File IP
-**Endpoint:** `get_shared_file_ip`
-
-**Input Parameters:**
-- `aid` (string): App ID
-- `fileid` (string): File ID
-
-**Output Schema:**
-```json
-{
-  "ip": "string"
-}
-```
 
 ## System Endpoints
 

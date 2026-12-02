@@ -53,8 +53,6 @@ const (
 	// userFailedFollowingAccesses records followed users whose node could not be
 	// reached, so repeated failures can be pruned.
 	userFailedFollowingAccesses = "failed_following_accesses"
-	// userShareMid points at the Mimei holding the user's shared files.
-	userShareMid = "shared_mid_of_user"
 	// userMessageMimei points at the user's message Mimei.
 	userMessageMimei = "message_mimei_1"
 	// userLastFetchMsg marks how far the user has read their messages.

@@ -231,15 +231,12 @@ func entryTable() map[string]entryFunc {
 		"get_provider_ips": entryGetProviderIPs,
 		"mimei_provide":    entryMimeiProvide,
 
-		// Files and sharing
+		// Files
 		"upload_file":           entryUploadFile,
 		"upload_ipfs":           entryUploadIpfs,
 		"pin_ipfs":              entryPinIpfs,
 		"upload_package":        entryUploadPackage,
 		"upload_compressed_hls": entryUploadCompressedHLS,
-		"share_file":            entryShareFile,
-		"get_shared_file":       entryGetSharedFile,
-		"get_shared_file_ip":    entryGetSharedFileIP,
 		"open_mac":              entryOpenMac,
 		"open_temp_file":        entryOpenTempFile,
 
