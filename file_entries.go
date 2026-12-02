@@ -296,10 +296,10 @@ const (
 	// signed full APK already published under the package MiMei.
 	upgradeEnabled     = true
 	upgradeVersion     = 82 // Compatibility trigger for legacy versionName clients.
-	upgradeVersionCode = 168
+	upgradeVersionCode = 169
 	upgradeVersionName = "77"
-	upgradePackageSize = int64(24159785)
-	upgradePackageSHA  = "505dfa53bd7ef93df69d0871f4adba29ce4a1431f0552bd4fc89a12e167c64f1"
+	upgradePackageSize = int64(24176177)
+	upgradePackageSHA  = "2c7e686e49993b4687ef44e955edc9a491a73de14def75c2969e998375da375c"
 	// upgradeMission is how insistent the prompt is: minor, major or critical.
 	upgradeMission = "minor"
 	// upgradeDomain is the HTTPS share/app-link host clients put in shared
