@@ -206,7 +206,7 @@ func entryUploadFile(c *ctx) (any, error) {
 }
 
 // ---------------------------------------------------------------------------
-// open_temp_file / open_mac
+// open_temp_file
 // ---------------------------------------------------------------------------
 
 // entryOpenTempFile opens a temporary file and returns its handle, which starts
@@ -221,24 +221,6 @@ func entryOpenTempFile(c *ctx) (any, error) {
 		return c.wrapErr(fmt.Errorf("MFOpenTempFile: %v", err)), nil
 	}
 	return c.wrapNotNull(fsid, "Failed to create temp file"), nil
-}
-
-// entryOpenMac reads a content-addressed file whole.
-func entryOpenMac(c *ctx) (any, error) {
-	authSid, err := c.authSid()
-	if err != nil {
-		return c.wrapErr(err), nil
-	}
-	fsid, err := c.api.MFOpenMacFile(authSid, "", c.str("mac"))
-	if err != nil {
-		return c.wrapErr(fmt.Errorf("MFOpenMacFile: %v", err)), nil
-	}
-	// A count of -1 reads to the end of the file.
-	data, err := c.api.MFGetData(fsid, 0, -1)
-	if err != nil {
-		return c.wrapErr(fmt.Errorf("MFGetData: %v", err)), nil
-	}
-	return c.wrapNotNull(data, "File not found"), nil
 }
 
 // ---------------------------------------------------------------------------

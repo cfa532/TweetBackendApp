@@ -237,7 +237,6 @@ func entryTable() map[string]entryFunc {
 		"pin_ipfs":              entryPinIpfs,
 		"upload_package":        entryUploadPackage,
 		"upload_compressed_hls": entryUploadCompressedHLS,
-		"open_mac":              entryOpenMac,
 		"open_temp_file":        entryOpenTempFile,
 
 		// Upgrades and diagnostics

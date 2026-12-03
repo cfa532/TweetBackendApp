@@ -1104,15 +1104,6 @@ touched. A later message from either side starts the conversation again.
 
 **Output Schema:** No specific return value
 
-### Open Mac
-**Endpoint:** `open_mac`
-
-**Input Parameters:**
-- `aid` (string): App ID
-- `filepath` (string): File path to open
-
-**Output Schema:** No specific return value
-
 ### Open Temp File
 **Endpoint:** `open_temp_file`
 
