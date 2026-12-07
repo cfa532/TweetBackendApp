@@ -469,11 +469,24 @@ func respErrField(c *ctx, err error) any {
 //
 // Missing tweets become null rather than triggering a network fetch: a feed
 // read that blocks on DHT recovery would stall the whole page.
+//
+// The optional "known" parameter is a JSON array of tweet ids the client
+// already holds. A slot whose id is known is answered with the stub
+// {"mid": id, "known": true} instead of the tweet object, which skips the
+// tweet read (and its original's) that dominates the cost of a page. The page
+// keeps one entry per slot either way, so the "fewer than ps entries means no
+// more" rule is unchanged. A known tweet that has since gone private is still
+// answered with a stub; the client sees the change when it re-reads the page
+// without "known".
 func entryGetTweetFeed(c *ctx) (any, error) {
 	userID := c.str("userid")
 	appUserID := c.str("appuserid")
 	pageNum := c.intParam("pn", 0)
 	pageSize := c.intParam("ps", 0)
+	known, err := parseKnownTweetIDs(c.str("known"))
+	if err != nil {
+		return respErrField(c, err), nil
+	}
 
 	readSid, err := c.openMimei("", userID, verLast)
 	if err != nil {
@@ -495,6 +508,10 @@ func entryGetTweetFeed(c *ctx) (any, error) {
 			tweets = append(tweets, nil)
 			continue
 		}
+		if known[tweetID] {
+			tweets = append(tweets, map[string]any{"mid": tweetID, "known": true})
+			continue
+		}
 		tweet, _ := toMap(c.fetchTweetV2(tweetID, appUserID))
 		if tweet == nil || mapBool(tweet, "isPrivate") {
 			tweets = append(tweets, nil)
@@ -513,6 +530,28 @@ func entryGetTweetFeed(c *ctx) (any, error) {
 		"tweets":         tweets,
 		"originalTweets": originalTweets,
 	}), nil
+}
+
+// parseKnownTweetIDs reads get_tweet_feed's optional "known" list. Absent means
+// none known. A value that is not an array of strings is rejected rather than
+// read as empty, so a client bug shows up as an error instead of full pages.
+func parseKnownTweetIDs(raw string) (map[string]bool, error) {
+	if raw == "" {
+		return nil, nil
+	}
+	items, err := jsonParseArray(raw)
+	if err != nil {
+		return nil, fmt.Errorf("known must be an array of tweet ids")
+	}
+	known := make(map[string]bool, len(items))
+	for _, item := range items {
+		id, ok := item.(string)
+		if !ok || id == "" {
+			return nil, fmt.Errorf("known must be an array of tweet ids")
+		}
+		known[id] = true
+	}
+	return known, nil
 }
 
 // ---------------------------------------------------------------------------

@@ -353,15 +353,25 @@ from `get_tweet` identifies the commenter for attribution.
 - `appuserid` (string): App user accessing the tweets
 - `pn` (number): Page number
 - `ps` (number): Page size
+- `known` (string, optional): JSON array of tweet ids the client already holds,
+  e.g. `["id1","id2"]`. Anything other than an array of non-empty strings is
+  rejected.
 
 **Output Schema:**
 ```json
 {
   "success": "boolean",
-  "tweets": ["tweet_objects"],
+  "tweets": ["tweet_object | {\"mid\": \"id\", \"known\": true} | null"],
   "originalTweets": ["tweet_objects"]
 }
 ```
+
+`tweets` has one entry per feed slot, newest first. A slot whose id is in
+`known` is the stub `{"mid": id, "known": true}` (no tweet read, no original); an
+unavailable or private tweet is `null`. Fewer than `ps` entries means the feed
+has no more pages. Stubs do not report edits, privacy or count changes; read the
+page without `known` for those. See `DATA_AND_SYNC_CONTRACT.md`, "Feed pages
+with known ids".
 
 ### Get Tweets by User
 **Endpoint:** `get_tweets_by_user`
