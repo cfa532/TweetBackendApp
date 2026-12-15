@@ -76,7 +76,7 @@ reply=$("$LEITHER_BIN" lpki runapp --id "$APP_ID" reset_password --app-ver last 
           -r "username=$username" -a "$AUTHOR_KEY" --json -Q 2>&1 | tail -n 1) || true
 rm -f -- "$REQUEST"
 
-auth_uid=$(TWEET_REPLY="$reply" python3 - <<'PY'
+ids=$(TWEET_REPLY="$reply" python3 - <<'PY'
 import json, os, sys
 try:
     envelope = json.loads(os.environ["TWEET_REPLY"])
@@ -87,9 +87,10 @@ if not isinstance(result, dict) or result.get("success") is not True:
     message = result.get("message") if isinstance(result, dict) else os.environ["TWEET_REPLY"]
     print(f"Resetting the account's password failed: {message}", file=sys.stderr)
     sys.exit(1)
-print(result.get("authUid") or "")
+print(result.get("userid") or "", result.get("authUid") or "")
 PY
 )
+read -r account_id auth_uid <<<"$ids" || true
 echo "Account '$username': password reset to $PASSWORD."
 
 # 2. Leither's sign-in for the account.
@@ -110,15 +111,18 @@ fi
 "$LEITHER_BIN" lpki runscript -s "local auth=require('auth'); return auth.SetUserInfo(request.sid, {userid='$auth_uid', newpass='$PASSWORD'})" >/dev/null 2>&1 || true
 
 # SetUserInfo's reply does not say whether the password changed, so sign in
-# with it on this node and compare the identity that answers.
+# with it on this node and compare the identity that answers. Leither knows the
+# account by its id when its username was already taken on this node.
 port=$(python3 -c 'import json; print(json.load(open("SystemVars.json"))["ServicePort"])')
-body="Cs5\"Login\"a2{s${#username}\"$username\"s${#PASSWORD}\"$PASSWORD\"}z"
-login=$(curl -sS --max-time 20 -H 'Content-Type: application/hprose' --data-binary "$body" \
-          "http://127.0.0.1:$port/webapi/" || true)
-if [[ "$login" == R* && "$login" == *"\"$auth_uid\""* ]]; then
-  echo "Leither sign-in for '$username' ($auth_uid): password reset to $PASSWORD."
-  exit 0
-fi
+for name in "$account_id" "$username"; do
+  body="Cs5\"Login\"a2{s${#name}\"$name\"s${#PASSWORD}\"$PASSWORD\"}z"
+  login=$(curl -sS --max-time 20 -H 'Content-Type: application/hprose' --data-binary "$body" \
+            "http://127.0.0.1:$port/webapi/" || true)
+  if [[ "$login" == R* && "$login" == *"\"$auth_uid\""* ]]; then
+    echo "Leither sign-in for '$username' ($auth_uid): password reset to $PASSWORD."
+    exit 0
+  fi
+done
 echo "Leither did not apply the new password for '$username' ($auth_uid); sign-in replied: ${login:-nothing}" >&2
 echo "This is a Leither bug: SetUserInfo stops at its own 'userid' key in random map order" >&2
 echo "(Leither/cfa532-docs/reference/RUNTIME_ISSUES.md, P20). Running the script again is safe." >&2

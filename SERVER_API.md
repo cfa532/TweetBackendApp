@@ -68,6 +68,9 @@ may register as `guestRegistration`.
 - **Account created before sessions**: `login` with `usersid`, `username` and
   `password` on the root node binds the account to the session's user after
   checking the stored password, which is left in place for older clients.
+  Leither's names are shared by everything on the node, so when `Register` finds
+  the username taken the client registers the account ID as the name instead.
+  Signing in tries the account ID first, then the username.
 
 Writes to the caller's own data accept `usersid` (`add_tweet`, `update_tweet`,
 `delete_tweet`, `toggle_tweet_privacy`, `toggle_pinned_tweet`,
