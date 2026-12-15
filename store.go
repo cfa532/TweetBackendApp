@@ -82,15 +82,20 @@ func (c *ctx) createDatabase(sid, mark string) (string, error) {
 	return mid, nil
 }
 
-// contentID derives a stable id from a value by creating a content-addressed
-// Mimei for it. The same input always yields the same id, which is how the
-// original implementation stored passwords: the id is kept, the value is not.
+// contentID derives a stable id from a secret value: a password or a device id.
+// The id is kept, the value is not. It is the id MMCreate would return for the
+// value, which is what stored accounts already hold (see content_id.go).
+// sid is the author's session.
 func (c *ctx) contentID(sid, value string) (string, error) {
-	id, err := c.api.MMCreate(sid, c.appID(), appExt, value, mimeiTypeFile, rightUserObject)
+	author, err := c.api.GetVar(sid, "userid")
 	if err != nil {
-		return "", fmt.Errorf("MMCreate(content): %v", err)
+		return "", fmt.Errorf("GetVar(userid): %v", err)
 	}
-	return id, nil
+	uid := toString(author)
+	if uid == "" {
+		return "", fmt.Errorf("GetVar(userid) returned no author")
+	}
+	return contentMimeiID(uid, c.appID(), appExt, value), nil
 }
 
 // ---------------------------------------------------------------------------

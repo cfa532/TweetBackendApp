@@ -84,9 +84,7 @@ const (
 
 // Mimei object types passed to MMCreate.
 const (
-	// mimeiTypeFile creates a content-addressed object; creating one from a
-	// value yields a stable id for that value, which is how passwords are
-	// hashed without storing them.
+	// mimeiTypeFile creates a file object.
 	mimeiTypeFile byte = 1
 	// mimeiTypeDatabase creates a key/value database object.
 	mimeiTypeDatabase byte = 2
