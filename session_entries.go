@@ -54,6 +54,11 @@ const nodeConfigFile = "tweet.node.json"
 // interpreter (see main.go).
 func ownerSessionRequired() bool { return false }
 
+// unverifiedCallerMark starts the log line of every request that is accepted
+// only because ownerSessionRequired is false. Grep for it to see which accounts
+// would be refused, and through which entries, if it were switched on.
+const unverifiedCallerMark = "Unverified caller:"
+
 // callerUID resolves the request's user session to a Leither user id. It is
 // empty, without an error, when the request carries no session at all.
 func (c *ctx) callerUID() (string, error) {
@@ -96,6 +101,7 @@ func (c *ctx) requireOwner(ownerID string) error {
 		if ownerSessionRequired() {
 			return fmt.Errorf(errSessionInvalid)
 		}
+		c.warnf("%s no session, owner=%s bound=%t", unverifiedCallerMark, ownerID, owner.authUID() != "")
 		return nil
 	}
 	return c.checkOwnerUID(owner, ownerID, callerUID, ownerSessionRequired())
@@ -123,6 +129,7 @@ func (c *ctx) checkOwnerUID(owner userObj, ownerID, callerUID string, required b
 		if required {
 			return fmt.Errorf("Account %s is not bound to an identity; sign in again", ownerID)
 		}
+		c.warnf("%s account not bound, owner=%s", unverifiedCallerMark, ownerID)
 		return nil
 	}
 	if owner.authUID() != callerUID {

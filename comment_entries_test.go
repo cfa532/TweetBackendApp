@@ -33,6 +33,8 @@ type commentAPI struct {
 	absent  map[string]bool
 	pulled  map[string]bool
 	syncErr error
+	// warnings is every line logged at warn level.
+	warnings []string
 	// hashFields is the in-memory hash state behind Hhas/Hset/Hdel.
 	hashFields map[string]bool
 	// hashValues keeps what Hset stored, for the entries that read a field's
@@ -237,7 +239,9 @@ func (a *commentAPI) MiMeiPublish(sid, dhts, mid string) ([]lapi.DhtReply, error
 func (a *commentAPI) Trace(string, ...any) {}
 func (a *commentAPI) Debug(string, ...any) {}
 func (a *commentAPI) Info(string, ...any)  {}
-func (a *commentAPI) Warn(string, ...any)  {}
+func (a *commentAPI) Warn(format string, v ...any) {
+	a.warnings = append(a.warnings, fmt.Sprintf(format, v...))
+}
 func (a *commentAPI) Error(string, ...any) {}
 
 // The Files calls behind committing a File object. A submission that runs to
