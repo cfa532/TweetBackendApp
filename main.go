@@ -234,7 +234,6 @@ func entryTable() map[string]entryFunc {
 		"upload_file":           entryUploadFile,
 		"upload_ipfs":           entryUploadIpfs,
 		"pin_ipfs":              entryPinIpfs,
-		"upload_package":        entryUploadPackage,
 		"upload_compressed_hls": entryUploadCompressedHLS,
 		"open_temp_file":        entryOpenTempFile,
 

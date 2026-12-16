@@ -81,7 +81,8 @@ Writes to the caller's own data, and `register`, require `usersid` (`add_tweet`,
 `set_author_core_data`, `set_user_avatar`, `delete_account`,
 `message_outgoing`, `message_fetch`, `message_conversations`, `message_history`,
 `message_delete`, `pin_ipfs`, `upload_file`,
-`add_comment`, `delete_comment`). The session's user must control the account
+`add_comment`, `delete_comment`). `message_check` requires it too: it writes
+nothing, but it returns the user's messages. The session's user must control the account
 named by the request, otherwise the write is refused. A session
 this node does not know fails with the message `Session invalid`; sign in again
 and repeat the request. A request without `usersid` fails the same way, and one for
@@ -870,16 +871,6 @@ bare client call is refused with `Not called from a peer node`.
 }
 ```
 
-### Upload Package
-**Endpoint:** `upload_package`
-
-**Input Parameters:**
-- `aid` (string): App ID
-- `userid` (string): User ID
-- `cid` (string): IPFS content identifier
-
-**Output Schema:** No specific return value
-
 ## System Endpoints
 
 ### Get Node IP
@@ -995,6 +986,10 @@ the recipient's node. A node advertises this in `health` as
 `messageDelegation: true`; a node without it still takes the old form — the
 client writing `message_incoming` on the recipient's node directly.
 
+Each stored copy names the checked sender and recipient: `authorId` and
+`receiptId` in `msg` are overwritten with them. Message stores are private to the
+application author.
+
 ### Message Outgoing
 **Endpoint:** `message_outgoing` — called on the sender's root node
 
@@ -1035,10 +1030,11 @@ bare client call is refused with `Not called from a peer node`.
 **Endpoint:** `message_check`
 
 Reports the newest unread message from each correspondent, for notifications;
-does not mark anything read. Read-only.
+does not mark anything read. Read-only, but only for the account's owner.
 
 **Input Parameters:**
 - `aid` (string): App ID
+- `usersid` (string): the user's Leither session on this node
 - `userid` (string): User ID
 
 **Output Schema:** Array of unread message objects

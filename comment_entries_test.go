@@ -47,10 +47,14 @@ type commentAPI struct {
 	committed map[string]bool
 
 	createErr error
-	calls     []string
-	hdels     []string
-	remote    *remoteCall
-	reply     any
+	// createRights is the rights each mark was last created with; opened is the
+	// session each object was last opened under.
+	createRights map[string]uint64
+	opened       map[string]string
+	calls        []string
+	hdels        []string
+	remote       *remoteCall
+	reply        any
 }
 
 type remoteCall struct {
@@ -72,6 +76,9 @@ func newCommentAPI(node string) *commentAPI {
 		hashValues: map[string]any{},
 		members:    map[string][]string{},
 		committed:  map[string]bool{},
+
+		createRights: map[string]uint64{},
+		opened:       map[string]string{},
 	}
 }
 
@@ -86,6 +93,7 @@ func (a *commentAPI) addUser(mid, host, authUID string) {
 }
 
 func (a *commentAPI) MMOpen(sid, mid, ver string, opt ...string) (string, error) {
+	a.opened[mid] = sid
 	return "open:" + mid, nil
 }
 func (a *commentAPI) MMClose(string) error { return nil }
@@ -151,6 +159,7 @@ func (a *commentAPI) MMCreate(sid, appid, ext, mark string, tp byte, right uint6
 	// The mark is recorded even when creation is made to fail, so tests can
 	// assert which mark a submission carried.
 	a.calls = append(a.calls, "create:"+mark)
+	a.createRights[ext+"/"+mark] = right
 	if a.createErr != nil {
 		return "", a.createErr
 	}

@@ -1,6 +1,7 @@
 package lapp
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -188,6 +189,15 @@ func (a *commentAPI) Zrange(mmsid, key string, start, stop int) ([]lapi.ScorePai
 		pairs = append(pairs, lapi.ScorePair{Score: memberScore(member, i), Member: member})
 	}
 	return fileScoreRange(pairs, start, stop), nil
+}
+
+// Zrank answers for members that are not in the set, the only case the message
+// tests reach: a correspondent nothing has been read from.
+func (a *commentAPI) Zrank(mmsid, key, member string) (int64, error) {
+	if slices.Contains(a.members[strings.TrimPrefix(mmsid, "open:")+"/"+key], member) {
+		return 0, fmt.Errorf("Zrank: %s is in the set, which this double does not rank", member)
+	}
+	return -1, nil
 }
 
 const ownerMessageStore = "mid-" + appExtMessage + "-owner_" + userMessageMimei
@@ -392,5 +402,80 @@ func TestMessageDeleteRemovesOwnCopy(t *testing.T) {
 	ret, _ = entryMessageConversations(commentCtx(api, "message_conversations", ownerParams(nil)))
 	if got := messageContents(replyMessages(t, ret)); !slices.Equal(got, []string{"b1"}) {
 		t.Fatalf("conversations after delete = %v, want [b1]", got)
+	}
+}
+
+// A message store is created private, so message_check, which reads it without
+// marking anything read, has to open it as the author.
+func TestMessageStoreIsClosedToGuests(t *testing.T) {
+	api := messageOwnerAPI()
+	storeTestMessage(t, api, "alice", "from-alice", true)
+	if right := api.createRights[appExtMessage+"/owner_"+userMessageMimei]; right != rightPrivate {
+		t.Fatalf("message store created with rights %#x, want %#x", right, rightPrivate)
+	}
+
+	api.committed[ownerMessageStore] = true
+	ret, err := entryMessageCheck(commentCtx(api, "message_check", ownerParams(nil)))
+	if err != nil {
+		t.Fatalf("returned error: %v", err)
+	}
+	if got := messageContents(replyMessages(t, ret)); !slices.Equal(got, []string{"from-alice"}) {
+		t.Fatalf("unread = %v, want the stored message", got)
+	}
+	if sid := api.opened[ownerMessageStore]; sid != "author-session" {
+		t.Fatalf("message_check opened the store as %q, want the author", sid)
+	}
+}
+
+// The sender and recipient a client writes into a message are claims. Both
+// copies name the accounts the entry checked, because clients show authorId.
+func TestStoredMessageNamesCheckedSender(t *testing.T) {
+	for _, incoming := range []bool{false, true} {
+		api := messageOwnerAPI()
+		c := commentCtx(api, "message_outgoing", nil)
+		msg := map[string]any{"content": "hi", "authorId": "victim", "receiptId": "victim"}
+		if err := c.storeMessage("author-session", "owner", "alice", "send-1", msg, incoming); err != nil {
+			t.Fatalf("storeMessage: %v", err)
+		}
+		ret, err := entryMessageHistory(commentCtx(api, "message_history", ownerParams(map[string]string{"otherid": "alice"})))
+		if err != nil {
+			t.Fatalf("returned error: %v", err)
+		}
+		stored, _ := toMap(replyMessages(t, ret)[0])
+		author, receipt := "owner", "alice"
+		if incoming {
+			author, receipt = receipt, author
+		}
+		if mapStr(stored, "authorId") != author || mapStr(stored, "receiptId") != receipt {
+			t.Fatalf("incoming=%t: stored %v -> %v, want %s -> %s", incoming,
+				stored["authorId"], stored["receiptId"], author, receipt)
+		}
+	}
+}
+
+// message_check returns message text, so naming an account is not enough to
+// read what is waiting for it, and a refused caller leaves nothing behind.
+func TestMessageCheckIsOwnerOnly(t *testing.T) {
+	for name, sid := range map[string]string{"no session": "", "another user": "other-session", "unknown session": "gone"} {
+		api := messageOwnerAPI()
+		storeTestMessage(t, api, "alice", "from-alice", true)
+		api.committed[ownerMessageStore] = true
+		api.calls = nil
+
+		ret, err := entryMessageCheck(commentCtx(api, "message_check", map[string]string{"userid": "owner", "usersid": sid}))
+		if err != nil {
+			t.Fatalf("%s: returned error: %v", name, err)
+		}
+		ok, message := replyMessage(t, ret)
+		if ok || strings.Contains(jsonStringify(ret), "from-alice") {
+			t.Fatalf("%s: read the owner's messages: %#v", name, ret)
+		}
+		// Clients sign in again on this exact message.
+		if name != "another user" && message != errSessionInvalid {
+			t.Fatalf("%s: message = %q, want %q", name, message, errSessionInvalid)
+		}
+		if len(api.calls) != 0 {
+			t.Fatalf("%s: a refused check touched the store: %v", name, api.calls)
+		}
 	}
 }

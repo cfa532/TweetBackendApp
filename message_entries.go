@@ -41,9 +41,12 @@ const messageRequestIDLimit = 128
 
 // Preserve existing Database and File message identities. New message stores
 // use the Database identity, regardless of the owner's storage format.
+//
+// Stores are private to the application author. Rights are set when an object is
+// created; asking for an existing store here does not change its rights.
 func (c *ctx) messageMimeiID(authSid, userID string) (string, error) {
 	mark := userID + "_" + userMessageMimei
-	legacy, err := c.api.MMCreate(authSid, c.appID(), appExtMessage, mark, mimeiTypeDatabase, rightUserObject)
+	legacy, err := c.api.MMCreate(authSid, c.appID(), appExtMessage, mark, mimeiTypeDatabase, rightPrivate)
 	if err != nil {
 		return "", err
 	}
@@ -205,6 +208,10 @@ func entryMessageIncoming(c *ctx) (any, error) {
 
 // storeMessage uses the same node-assigned stamp for every attempt at writing
 // one copy. The request index and message are backed up in the same MiMei.
+//
+// Both ids have been checked by the calling entry. The message is the client's
+// own JSON, and clients show its authorId as the sender, so the checked ids are
+// written over whatever it claims.
 func (c *ctx) storeMessage(authSid, ownerID, otherID, requestID string, msg map[string]any, incoming bool) error {
 	msgMid, err := c.messageMimeiID(authSid, ownerID)
 	if err != nil {
@@ -231,6 +238,10 @@ func (c *ctx) storeMessage(authSid, ownerID, otherID, requestID string, msg map[
 	}
 	if !stored {
 		msg["stamp"] = member
+		msg["authorId"], msg["receiptId"] = ownerID, otherID
+		if incoming {
+			msg["authorId"], msg["receiptId"] = otherID, ownerID
+		}
 		if err := c.zadd(msgSid, otherID, stamp, member); err != nil {
 			return err
 		}
@@ -301,8 +312,12 @@ func (c *ctx) messageStamp(msgSid, otherID, requestID string, incoming bool) (st
 
 // entryMessageCheck reports the newest unread message from each correspondent,
 // for notifications. It does not mark anything read; only message_fetch does.
+// The reply carries the messages themselves, so only their owner may ask.
 func entryMessageCheck(c *ctx) (any, error) {
 	userID := c.str("userid")
+	if err := c.requireOwner(userID); err != nil {
+		return c.wrapErrList(err), nil
+	}
 
 	authSid, err := c.authSid()
 	if err != nil {
@@ -311,11 +326,6 @@ func entryMessageCheck(c *ctx) (any, error) {
 	msgMid, err := c.messageMimeiID(authSid, userID)
 	if err != nil {
 		return c.wrapErrList(err), nil
-	}
-
-	// Resolved to reject a request for a user this node does not know.
-	if err := c.requireKnownUser(userID); err != nil {
-		return c.wrapErrList(fmt.Errorf("User host not found")), nil
 	}
 
 	exists, err := c.hasCommittedVersion(authSid, msgMid)
@@ -333,7 +343,8 @@ func entryMessageCheck(c *ctx) (any, error) {
 		return c.wrapPassthrough([]any{}), nil
 	}
 
-	msgSid, err := c.openMimei("", msgMid, verLast)
+	// Guests may not read a message store, so it is opened as the author.
+	msgSid, err := c.openMimei(authSid, msgMid, verLast)
 	if err != nil {
 		return c.wrapErrList(err), nil
 	}

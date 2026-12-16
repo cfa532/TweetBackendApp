@@ -233,42 +233,15 @@ func entryOpenTempFile(c *ctx) (any, error) {
 const upgradePackageMark = "package upgrade download"
 
 // upgradePackageID resolves the upgrade package's Mimei id.
-func (c *ctx) upgradePackageID(authSid, suffix string) (string, error) {
-	mid, err := c.api.MMCreate(authSid, c.appID(), appExt, upgradePackageMark+suffix,
+// The package itself is published on the command line with the app author's key
+// (release1_upgrade.sh); no entry writes to it.
+func (c *ctx) upgradePackageID(authSid string) (string, error) {
+	mid, err := c.api.MMCreate(authSid, c.appID(), appExt, upgradePackageMark,
 		mimeiTypeFile, rightUserObject)
 	if err != nil {
 		return "", fmt.Errorf("MMCreate(package): %v", err)
 	}
 	return mid, nil
-}
-
-// entryUploadPackage registers an uploaded installer under the well-known
-// package id, so clients checking for upgrades find the new build.
-func entryUploadPackage(c *ctx) (any, error) {
-	authSid, err := c.authSid()
-	if err != nil {
-		return c.wrapErr(err), nil
-	}
-	suffix := ""
-	if mini := c.str("mini"); mini != "" {
-		suffix = "_" + mini
-	}
-	mid, err := c.upgradePackageID(authSid, suffix)
-	if err != nil {
-		return c.wrapErr(err), nil
-	}
-	c.debugf("Setting package CID %s to %s", c.str("cid"), mid)
-
-	if _, err := c.api.MFSetCid(authSid, mid, c.str("cid")); err != nil {
-		c.errorf("Failed to publish package %s: %v", mid, err)
-		return c.wrapErr(fmt.Errorf("MFSetCid: %v", err)), nil
-	}
-	if err := c.mimeiPublish(authSid, mid); err != nil {
-		c.errorf("Failed to publish package %s: %v", mid, err)
-		return c.wrapErr(err), nil
-	}
-	c.debugf("mid=%s", mid)
-	return c.wrapNotNull(mid, "Failed to create package"), nil
 }
 
 // Upgrade advertisement. These describe the build clients should be running and
@@ -303,7 +276,7 @@ func entryCheckUpgrade(c *ctx) (any, error) {
 	if err != nil {
 		return c.wrapErr(err), nil
 	}
-	mid, err := c.upgradePackageID(authSid, "")
+	mid, err := c.upgradePackageID(authSid)
 	if err != nil {
 		return c.wrapErr(err), nil
 	}
@@ -353,7 +326,7 @@ func entryDownloadUpgrade(c *ctx) (any, error) {
 	if err != nil {
 		return c.wrapErr(err), nil
 	}
-	mid, err := c.upgradePackageID(authSid, "")
+	mid, err := c.upgradePackageID(authSid)
 	if err != nil {
 		return c.wrapErr(err), nil
 	}

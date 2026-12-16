@@ -33,13 +33,6 @@ func (c *ctx) knownUser(userID string) (userObj, error) {
 	return user, nil
 }
 
-// requireKnownUser rejects a request naming an account this node cannot
-// resolve. Reads use this; a write wants requireRootNode below.
-func (c *ctx) requireKnownUser(userID string) error {
-	_, err := c.knownUser(userID)
-	return err
-}
-
 // requireRootNode rejects a write that has arrived at the wrong node.
 //
 // The account's root node owns every write to it, so a request that reaches any
