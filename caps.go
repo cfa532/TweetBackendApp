@@ -71,9 +71,6 @@ type (
 	mimeiProvider interface {
 		MiMeiProvide(sid, dhts, mid string) ([]lapi.DhtReply, error)
 	}
-	mimeiUnprovider interface {
-		MiMeiUnprovide(sid, dhts, mid string) ([]lapi.DhtReply, error)
-	}
 	mimeiUnpublisher interface {
 		MiMeiUnpublish(sid, dhts, mid string) ([]lapi.DhtReply, error)
 	}
@@ -212,16 +209,6 @@ func (c *ctx) mimeiPublish(sid, mid string) error {
 	return err
 }
 
-// mimeiUnprovide withdraws this node's claim to serve mid.
-func (c *ctx) mimeiUnprovide(sid, mid string) error {
-	p, ok := c.api.(mimeiUnprovider)
-	if !ok {
-		return capUnsupportedError{action: "MiMeiUnprovide"}
-	}
-	_, err := p.MiMeiUnprovide(sid, "", mid)
-	return err
-}
-
 // mimeiUnpublish withdraws mid from the DHT.
 func (c *ctx) mimeiUnpublish(sid, mid string) error {
 	p, ok := c.api.(mimeiUnpublisher)
@@ -259,8 +246,8 @@ func (c *ctx) mimeiIsProvider(sid, mid string) (bool, error) {
 //     sync_user for appUser alone before reading get_tweet_feed. See
 //     docs/LEITHER_DATA_AND_SYNC_CONTRACT.md.
 //   - Other operations take or keep a copy: following an account, saving a
-//     tweet, quoting one, mimei_provide. Freshness is not the point, possession
-//     is, and replication supplies the rest. These go through ensureProvided.
+//     tweet, quoting one. Freshness is not the point, possession is, and
+//     replication supplies the rest. These go through ensureProvided.
 //
 // Pulling an object back after a write would be a third case, since the copy
 // here would be stale by exactly that write. It does not arise: clients address

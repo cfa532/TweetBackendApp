@@ -229,7 +229,6 @@ func entryTable() map[string]entryFunc {
 		"get_node_ips":     entryGetNodeIPs,
 		"get_provider_ip":  entryGetProviderIP,
 		"get_provider_ips": entryGetProviderIPs,
-		"mimei_provide":    entryMimeiProvide,
 
 		// Files
 		"upload_file":           entryUploadFile,

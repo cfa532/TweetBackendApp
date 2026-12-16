@@ -13,39 +13,6 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// mimei_provide
-// ---------------------------------------------------------------------------
-
-// entryMimeiProvide starts or stops serving an object from this node.
-//
-// Providing checks the existing role before registering it; Leither handles
-// synchronization. Withdrawing also drops the stored versions, since nothing
-// on this node refers to them any more.
-func entryMimeiProvide(c *ctx) (any, error) {
-	targetID := c.str(reqMID)
-	provide := c.str("provide") == "true"
-
-	authSid, err := c.authSid()
-	if err != nil {
-		return c.wrapErr(err), nil
-	}
-
-	if provide {
-		c.ensureProvided(authSid, targetID)
-	} else {
-		if err := c.mimeiUnprovide(authSid, targetID); err != nil {
-			c.errorf("Failed to unprovide %s: %v", targetID, err)
-		} else {
-			c.debugf("Unprovide targetId=%s", targetID)
-		}
-		if err := c.delVersions(authSid, targetID); err != nil {
-			c.errorf("Failed to delete versions %s: %v", targetID, err)
-		}
-	}
-	return c.wrap(map[string]any{"success": true}), nil
-}
-
-// ---------------------------------------------------------------------------
 // Node addresses
 // ---------------------------------------------------------------------------
 

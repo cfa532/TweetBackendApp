@@ -1108,15 +1108,6 @@ touched. A later message from either side starts the conversation again.
 
 ## Utility Endpoints
 
-### Mimei Provide
-**Endpoint:** `mimei_provide`
-
-**Input Parameters:**
-- `aid` (string): App ID
-- `mid` (string): Mimei ID
-
-**Output Schema:** No specific return value
-
 ### Open Temp File
 **Endpoint:** `open_temp_file`
 
