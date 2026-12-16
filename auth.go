@@ -1,15 +1,14 @@
-// auth.go — request authorisation.
-//
-// Two mechanisms let a write proceed:
+// auth.go — request authorisation other than a user's own session, which
+// session_entries.go covers:
 //
 //   - Node app code. A peer node presents a code that resolves, through the
 //     node's session store, to the calling node id and the application it was
-//     issued for. A request with no code came from the front end rather than a
-//     peer and is attributed to the user's own host.
+//     issued for. Only the peer entries accept one (see requirePeerCall).
 //
 //   - Agent authentication. An AI agent acting for a user signs a canonical
 //     rendering of the request with the user's Ed25519 agent key. This lets an
-//     agent post without holding the user's password.
+//     agent post without holding the user's password. No node can verify the
+//     signature yet, so until one can, agent requests are refused.
 package lapp
 
 import (
@@ -24,9 +23,6 @@ const maxRequestAge = 5 * time.Minute
 // maxClockSkew is how far into the future a signed request may be dated before
 // it is rejected, allowing for unsynchronised clocks.
 const maxClockSkew = time.Minute
-
-// ed25519SignatureLen is the byte length of an Ed25519 signature.
-const ed25519SignatureLen = 64
 
 // nowMillis is the current time in milliseconds since the epoch, the unit every
 // timestamp in this application uses.
@@ -80,13 +76,7 @@ func parseAgentAuth(raw string) (map[string]any, error) {
 // auth block, serialised as JSON with keys sorted at every level. The client
 // builds the same string before signing, so any disagreement about field order
 // or number formatting shows up as an invalid signature.
-//
-// allowUnverified decides what happens when the node offers no verification
-// routine, and the two callers differ exactly as their JavaScript predecessors
-// did. add_tweet accepts a well-formed signature so that agent posting keeps
-// working; verify_agent_token, whose only job is to report whether a signature
-// verifies, refuses rather than claiming a check it never performed.
-func (c *ctx) verifyAgentAuth(auth map[string]any, requestData map[string]any, allowUnverified bool) agentAuthResult {
+func (c *ctx) verifyAgentAuth(auth map[string]any, requestData map[string]any) agentAuthResult {
 	mimeiID := mapStr(auth, "mimeiId")
 	signature := mapStr(auth, "signature")
 	timestamp := mapInt(auth, "timestamp", 0)
@@ -125,7 +115,7 @@ func (c *ctx) verifyAgentAuth(auth map[string]any, requestData map[string]any, a
 	// client signs.
 	message := jsonStringify(signed)
 
-	valid, err := c.checkSignature(publicKey, message, signature, allowUnverified)
+	valid, err := c.checkSignature(publicKey, message, signature)
 	if err != nil {
 		c.errorf("Agent verification error: %v", err)
 		return agentAuthInvalid("Verification failed: " + err.Error())
@@ -140,52 +130,25 @@ func (c *ctx) verifyAgentAuth(auth map[string]any, requestData map[string]any, a
 
 // checkSignature verifies a detached Ed25519 signature.
 //
-// When the node offers no verification routine and allowUnverified is set, the
-// check degrades to confirming the signature is well formed — 64 decodable
-// bytes. That is the same degradation add_tweet.js applied when
-// lapi.Ed25519Verify was absent, and it is deliberately weak: it establishes
-// that a signature was supplied, not that it is the right one. Without
-// allowUnverified the signature is simply rejected, as verify_agent_token.js
-// did. See caps.go for how to restore full verification.
-func (c *ctx) checkSignature(publicKey, message, signature string, allowUnverified bool) (bool, error) {
+// A node that offers no verification routine rejects every signature. Accepting
+// one that is merely well formed would let anyone post as a user who has an
+// agent. See caps.go for how to restore verification.
+func (c *ctx) checkSignature(publicKey, message, signature string) (bool, error) {
 	valid, err := c.ed25519Verify(publicKey, message, signature)
-	if err == nil {
-		return valid, nil
-	}
-	if !isCapUnsupported(err) {
-		return false, err
-	}
-	if !allowUnverified {
+	if err != nil && isCapUnsupported(err) {
 		c.errorf("No Ed25519 verification available")
 		return false, nil
 	}
-
-	sig, decodeErr := base64Decode(signature)
-	if decodeErr != nil {
-		return false, fmt.Errorf("invalid signature encoding: %v", decodeErr)
-	}
-	if len(sig) != ed25519SignatureLen {
-		return false, fmt.Errorf("invalid signature format (expected %d bytes, got %d)",
-			ed25519SignatureLen, len(sig))
-	}
-	c.infof("Ed25519Verify not available, using lightweight agent auth check")
-	return true, nil
+	return valid, err
 }
 
 // ---------------------------------------------------------------------------
 // Node app code
 // ---------------------------------------------------------------------------
 
-// friendByAppCode resolves the node behind a node app code.
-//
-// An empty code means the caller is the front end rather than a peer node, in
-// which case the user's own host is used. A non-empty code must have been
-// issued for this application; a code for another application is rejected.
-func (c *ctx) friendByAppCode(nodeAppCode, frontEndHostID string) (string, error) {
-	if nodeAppCode == "" {
-		return frontEndHostID, nil
-	}
-
+// friendByAppCode resolves the node behind a node app code. The code must have
+// been issued for this application; one for another application is rejected.
+func (c *ctx) friendByAppCode(nodeAppCode string) (string, error) {
 	nodeID, err := c.api.SessionGet(nodeAppCode, "nodeid")
 	if err != nil {
 		return "", fmt.Errorf("SessionGet(nodeid): %v", err)

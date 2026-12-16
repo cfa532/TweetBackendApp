@@ -44,21 +44,6 @@ const errSessionInvalid = "Session invalid"
 // to the machine can write it, which is exactly what makes them an owner.
 const nodeConfigFile = "tweet.node.json"
 
-// ownerSessionRequired decides what a write without a verified caller means.
-//
-// While it is false such a write is performed as before, which keeps released
-// clients and accounts that predate authUid working during the migration.
-// Switch it to true once every client signs in to Leither and every account
-// has been bound; from then on the calling user is always verified. It is a
-// function because package-level variables are not initialised by the node's
-// interpreter (see main.go).
-func ownerSessionRequired() bool { return false }
-
-// unverifiedCallerMark starts the log line of every request that is accepted
-// only because ownerSessionRequired is false. Grep for it to see which accounts
-// would be refused, and through which entries, if it were switched on.
-const unverifiedCallerMark = "Unverified caller:"
-
 // callerUID resolves the request's user session to a Leither user id. It is
 // empty, without an error, when the request carries no session at all.
 func (c *ctx) callerUID() (string, error) {
@@ -77,11 +62,6 @@ func (c *ctx) callerUID() (string, error) {
 
 // requireOwner rejects a write whose caller does not control the account that
 // owns the data. ownerID is the account the entry is about to write to.
-//
-// Every write an account makes to its own data passes here or through
-// requireBoundOwner, so this is also where a locked account is stopped. The
-// account is loaded before the session is looked at, because a request without
-// a session must be refused for a locked account too.
 func (c *ctx) requireOwner(ownerID string) error {
 	owner, err := c.loadUser(ownerID)
 	if err != nil {
@@ -90,25 +70,15 @@ func (c *ctx) requireOwner(ownerID string) error {
 	if owner == nil {
 		return fmt.Errorf("User not found")
 	}
-	if owner.locked() {
-		return fmt.Errorf(errAccountLocked)
-	}
-	callerUID, err := c.callerUID()
-	if err != nil {
-		return err
-	}
-	if callerUID == "" {
-		if ownerSessionRequired() {
-			return fmt.Errorf(errSessionInvalid)
-		}
-		c.warnf("%s no session, owner=%s bound=%t", unverifiedCallerMark, ownerID, owner.authUID() != "")
-		return nil
-	}
-	return c.checkOwnerUID(owner, ownerID, callerUID, ownerSessionRequired())
+	return c.requireBoundOwner(owner, ownerID)
 }
 
-// requireBoundOwner is used for operations that need verified identity even
-// during the legacy-write rollout.
+// requireBoundOwner is requireOwner for an entry that has already loaded the
+// account.
+//
+// Every write an account makes to its own data passes here, so this is also
+// where a locked account is stopped. That is decided before the session is
+// looked at: a locked user is told so even when their session has expired.
 func (c *ctx) requireBoundOwner(owner userObj, ownerID string) error {
 	if owner.locked() {
 		return fmt.Errorf(errAccountLocked)
@@ -120,17 +90,9 @@ func (c *ctx) requireBoundOwner(owner userObj, ownerID string) error {
 	if callerUID == "" {
 		return fmt.Errorf(errSessionInvalid)
 	}
-	return c.checkOwnerUID(owner, ownerID, callerUID, true)
-}
-
-func (c *ctx) checkOwnerUID(owner userObj, ownerID, callerUID string, required bool) error {
 	if owner.authUID() == "" {
-		// A legacy account is bound on its first session login.
-		if required {
-			return fmt.Errorf("Account %s is not bound to an identity; sign in again", ownerID)
-		}
-		c.warnf("%s account not bound, owner=%s", unverifiedCallerMark, ownerID)
-		return nil
+		// An account that predates sessions is bound on its first session login.
+		return fmt.Errorf("Account %s is not bound to an identity; sign in again", ownerID)
 	}
 	if owner.authUID() != callerUID {
 		c.errorf("write refused %s", jsonStringify(map[string]any{
@@ -184,7 +146,7 @@ func (c *ctx) requirePeerCall(actingUserID string) error {
 	if code == "" {
 		return fmt.Errorf(errNotPeer)
 	}
-	friendID, err := c.friendByAppCode(code, "")
+	friendID, err := c.friendByAppCode(code)
 	if err != nil || friendID == "" {
 		c.warnf("peer call with an unresolvable node app code: %v", err)
 		return fmt.Errorf(errNotPeer)
@@ -307,8 +269,8 @@ func leitherRootFile(name string) string {
 //
 // An account that predates sessions has no identity yet. Its user proves
 // ownership one last time with the password stored in the account, and it is
-// bound to the session's user from then on. The stored password is left in
-// place so clients that have not been updated can still sign in.
+// bound to the session's user from then on. Leither keeps the password now, so
+// the stored one, which nothing reads for a bound account, goes.
 func (c *ctx) sessionLogin() (any, error) {
 	callerUID, err := c.callerUID()
 	if err != nil {
@@ -359,6 +321,8 @@ func (c *ctx) sessionLogin() (any, error) {
 		}
 	}
 
+	// Also for an account bound before this was done on binding.
+	delete(user, "password")
 	if user.hostID() == c.nodeID() {
 		user["lastLogin"] = nowMillis()
 		if err := c.recordLogin(authSid, userID, user); err != nil {

@@ -4,7 +4,8 @@
 # Run it on the account's root node. The password is kept in two places and
 # both are reset:
 #   1. the Tweet account object holds the password's content id, which login
-#      compares; the reset_password entry rewrites it.
+#      compares for an account not yet bound to Leither (no authUid); the
+#      reset_password entry rewrites it for such an account only.
 #   2. Leither holds the guest sign-in that a bound account (authUid) uses;
 #      SetUserInfo, run with the node's identity, sets its new password.
 # An owner account signs in with its key and has no password in Leither, so
@@ -16,7 +17,7 @@
 # AUTHOR_KEY defaults to the only *.key file beside Leither.
 set -euo pipefail
 
-usage() { sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 PASSWORD="654321"
 APP_ID="heWgeGkeBX2gaENbIBS_Iy1mdTS"
@@ -91,7 +92,7 @@ print(result.get("userid") or "", result.get("authUid") or "")
 PY
 )
 read -r account_id auth_uid <<<"$ids" || true
-echo "Account '$username': password reset to $PASSWORD."
+echo "Account '$username': stored password reset to $PASSWORD, if the account is not bound to Leither yet."
 
 # 2. Leither's sign-in for the account.
 if [[ -z "$auth_uid" ]]; then

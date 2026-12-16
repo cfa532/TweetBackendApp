@@ -2,6 +2,10 @@
 
 This document describes the decentralized token-based authentication system that allows AI agents to post tweets on behalf of users without requiring passwords.
 
+**Not working at present (2026-12-16):** Leither offers no Ed25519 verification to apps,
+so the backend refuses every agent request. Earlier versions accepted any signature of
+the right length.
+
 ## Overview
 
 The Agent Token system uses **Ed25519 digital signatures** to authenticate AI agent requests. Users generate a cryptographic keypair, store the public key on the server, and provide the private key (wrapped in a token) to AI agents. The agent signs requests with the private key, and the server verifies signatures using the stored public key.

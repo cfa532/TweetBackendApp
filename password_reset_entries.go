@@ -7,7 +7,8 @@
 // nothing. A request left behind by an interrupted script only repeats the same
 // reset for the same username.
 //
-// Only the account's stored password id changes here. The password Leither
+// Only the account's stored password id changes here, and only for an account
+// not yet bound to a Leither user, which needs it to be bound. The password Leither
 // keeps for a bound account's guest identity is not the MApp's to change; the
 // script sets it with SetUserInfo under the node's identity (lpki runscript),
 // using the authUid returned here.
@@ -65,15 +66,17 @@ func entryResetPassword(c *ctx) (any, error) {
 	if stored == nil {
 		return respFail("User not found"), nil
 	}
-	stored["password"] = hashed
-	if err := c.setValue(userSid, ownerDataKey, stored); err != nil {
-		return respErr(err), nil
-	}
-	if err := c.backupDelRef(authSid, userID, ""); err != nil {
-		return respErr(err), nil
-	}
-	if err := c.mimeiPublish(authSid, userID); err != nil {
-		return respErr(err), nil
+	if userObj(stored).authUID() == "" {
+		stored["password"] = hashed
+		if err := c.setValue(userSid, ownerDataKey, stored); err != nil {
+			return respErr(err), nil
+		}
+		if err := c.backupDelRef(authSid, userID, ""); err != nil {
+			return respErr(err), nil
+		}
+		if err := c.mimeiPublish(authSid, userID); err != nil {
+			return respErr(err), nil
+		}
 	}
 	c.infof("password reset by the node operator for %s (%s)", username, userID)
 	return map[string]any{

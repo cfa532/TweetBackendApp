@@ -109,14 +109,8 @@ func (c *ctx) toggleEngagement(kind engagementKind) (any, error) {
 		if !stateGiven {
 			return c.wrapErrString(fmt.Errorf("A save without an author requires an explicit state")), nil
 		}
-		owner, err := c.loadUser(userID)
-		if err != nil {
-			return c.wrapErrString(err), nil
-		}
-		if err := c.requireBoundOwner(owner, userID); err != nil {
-			return c.wrapErrString(err), nil
-		}
-	} else if err := c.requireOwner(userID); err != nil {
+	}
+	if err := c.requireOwner(userID); err != nil {
 		return c.wrapErrString(err), nil
 	}
 

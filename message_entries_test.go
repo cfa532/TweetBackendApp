@@ -17,12 +17,14 @@ func TestMessageOutgoingDeliversThroughPeer(t *testing.T) {
 	api.addUser("receipt", "nodeB", "uid-receipt")
 	api.authorSid, api.authorUID = "author-session", "uid-author"
 	api.sessions["author-session"] = "uid-author"
+	api.sessions["sid-sender"] = "uid-sender"
 	api.reply = map[string]any{"success": true}
 
 	params := map[string]string{
 		"userid":    "sender",
 		"receiptid": "receipt",
 		"requestid": "same-send",
+		reqUserSid:  "sid-sender",
 		"msg":       `{"content":"hi","authorId":"sender","receiptId":"receipt"}`,
 	}
 	ret, err := entryMessageOutgoing(commentCtx(api, "message_outgoing", params))
@@ -162,6 +164,14 @@ func (a *commentAPI) Hkeys(mmsid, key string) ([]string, error) {
 
 func (a *commentAPI) Set(mmsid, key string, value any) error {
 	a.calls = append(a.calls, "set:"+key)
+	// Keep what was written, not a map the caller may go on changing.
+	if object, ok := value.(map[string]any); ok {
+		written := map[string]any{}
+		for field, v := range object {
+			written[field] = v
+		}
+		value = written
+	}
 	a.hashValues[strings.TrimPrefix(mmsid, "open:")+"/"+key] = value
 	return nil
 }

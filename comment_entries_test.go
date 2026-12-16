@@ -670,10 +670,12 @@ func TestAddRetweetCommitsBeforePeerRefusal(t *testing.T) {
 	api := newCommentAPI("nodeA")
 	api.addUser("author", "nodeA", "uid-author")
 	api.authorSid, api.authorUID = "author-session", "uid-author"
+	api.sessions["sid-writer"] = "uid-author"
 	api.reply = respFail("Original unavailable")
 	retweetID := "mid-" + fileExtPrefix + "tweet-tweet:author:retweet-1"
 	c := commentCtx(api, "add_tweet", map[string]string{
 		"requestid":            "retweet-1",
+		reqUserSid:             "sid-writer",
 		"tweet":                `{"authorId":"author","originalTweetId":"original","originalAuthorId":"original-author"}`,
 		"originalauthorhostid": "nodeB",
 	})
@@ -705,12 +707,14 @@ func TestAddTweetRequestidNamesTheTweet(t *testing.T) {
 	api := newCommentAPI("nodeA")
 	api.addUser("author", "nodeA", "uid-author")
 	api.authorSid, api.authorUID = "author-session", "uid-author"
+	api.sessions["sid-writer"] = "uid-author"
 	api.createErr = errors.New("stop after creation")
 
 	var firstReply any
 	run := func(requestid string) {
 		params := map[string]string{
-			"tweet": `{"authorId":"author","content":"hello"}`,
+			"tweet":    `{"authorId":"author","content":"hello"}`,
+			reqUserSid: "sid-writer",
 		}
 		if requestid != "" {
 			params["requestid"] = requestid
@@ -944,7 +948,7 @@ func TestDeleteCommentDelegatesFromDeletersRoot(t *testing.T) {
 
 // Admin's authority over every comment rests on admin's own root, so a
 // delete_comment naming admin needs admin's verified session even where
-// legacy writes without a session are still accepted.
+// the rest of the request is in order.
 func TestDeleteCommentAsAdminRequiresAdminSession(t *testing.T) {
 	api := newCommentAPI("nodeA")
 	api.addUser("admin", "nodeA", "uid-admin")
@@ -1024,6 +1028,7 @@ func TestRemoveCommentRefusesObjectsOutsideTheParent(t *testing.T) {
 	api.addUser("victim", "nodeB", "uid-victim")
 	api.authorSid, api.authorUID = "author-session", "uid-author"
 	api.sessions["author-session"] = "uid-author"
+	api.sessions["sid-pauthor"] = "uid-pauthor"
 	api.tweets["parent"] = map[string]any{"mid": "parent", "authorId": "pauthor"}
 	api.tweets["victims-tweet"] = map[string]any{"mid": "victims-tweet", "authorId": "victim"}
 
@@ -1031,6 +1036,7 @@ func TestRemoveCommentRefusesObjectsOutsideTheParent(t *testing.T) {
 		"appuserid": "pauthor",
 		"tweetid":   "parent",
 		"commentid": "victims-tweet",
+		reqUserSid:  "sid-pauthor",
 	}))
 	if err != nil {
 		t.Fatalf("delete_comment returned error: %v", err)
@@ -1053,12 +1059,14 @@ func TestAddTweetRetryDoesNotRepeatReferences(t *testing.T) {
 	api := newCommentAPI("nodeA")
 	api.addUser("author", "nodeA", "uid-author")
 	api.authorSid, api.authorUID = "author-session", "uid-author"
+	api.sessions["sid-writer"] = "uid-author"
 	tweetID := "mid-" + fileExtPrefix + "tweet-tweet:author:req-1"
 
 	submit := func(payload string) (bool, string) {
 		ret, err := entryAddTweet(commentCtx(api, "add_tweet", map[string]string{
 			"requestid": "req-1",
 			"tweet":     payload,
+			reqUserSid:  "sid-writer",
 		}))
 		if err != nil {
 			t.Fatalf("add_tweet returned error: %v", err)

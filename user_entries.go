@@ -136,6 +136,18 @@ func entryRegister(c *ctx) (any, error) {
 	}
 	user := userObj(raw)
 
+	// The caller's Leither session becomes the identity that controls the
+	// account. Leither keeps the username and password; the account stores none.
+	callerUID, err := c.callerUID()
+	if err != nil {
+		return fail(err), nil
+	}
+	if callerUID == "" {
+		return fail(fmt.Errorf("Update the app to create an account")), nil
+	}
+	user["authUid"] = callerUID
+	delete(user, "password")
+
 	if !validUsername(user.username()) {
 		return fail(fmt.Errorf("Invalid username format")), nil
 	}
@@ -205,26 +217,6 @@ func entryRegister(c *ctx) (any, error) {
 		user["registeredOn"] = c.nodeID()
 	}
 
-	// The caller's Leither session, when there is one, becomes the identity
-	// that controls the account, and Leither keeps the username and password.
-	// Without one the account is created the old way, for clients that do not
-	// sign in to Leither yet: a content-addressed Mimei id derived from the
-	// password is stored, and login re-derives that id to compare.
-	callerUID, err := c.callerUID()
-	if err != nil {
-		return fail(err), nil
-	}
-	if callerUID != "" {
-		user["authUid"] = callerUID
-		delete(user, "password")
-	} else {
-		hashed, err := c.contentID(authSid, user.password())
-		if err != nil {
-			c.errorf("Failed to hash password for user %s: %v", user.username(), err)
-			return fail(fmt.Errorf("Failed to process password")), nil
-		}
-		user["password"] = hashed
-	}
 	user["name"] = strings.TrimSpace(user.name())
 	user["profile"] = strings.TrimSpace(user.profile())
 
@@ -334,6 +326,12 @@ func entryLogin(c *ctx) (any, error) {
 	}
 	if user.locked() {
 		return c.wrapErrStatus(fmt.Errorf(errAccountLocked)), nil
+	}
+	// Only an account that predates sessions may sign in without one: its user
+	// has to prove the stored password before a client claims a Leither name for
+	// it (see sessionLogin). Leither checks the password of a bound account.
+	if user.authUID() != "" {
+		return c.wrapErrStatus(fmt.Errorf("Wrong password, or this app needs an update")), nil
 	}
 
 	// Authenticated from here on.
@@ -833,9 +831,7 @@ func entryVerifyAgentToken(c *ctx) (any, error) {
 			requestData = parsed
 		}
 	}
-	// This entry exists to answer whether a signature verifies, so it does not
-	// accept one the node could not check — matching verify_agent_token.js.
-	return c.verifyAgentAuth(auth, requestData, false).toMap(), nil
+	return c.verifyAgentAuth(auth, requestData).toMap(), nil
 }
 
 // firstNonEmpty returns the first non-empty argument.

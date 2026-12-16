@@ -434,16 +434,6 @@ func entryDeleteComment(c *ctx) (any, error) {
 	if err := c.requireOwner(appUserID); err != nil {
 		return respErr(err), nil
 	}
-	// Admin may delete any comment, so admin must prove the identity even
-	// where requireOwner still lets a legacy request through without a
-	// session. The parent author's node trusts this node's word for it.
-	if deleter, err := c.knownUser(appUserID); err != nil {
-		return respErr(err), nil
-	} else if deleter.username() == adminUsername {
-		if err := c.requireBoundOwner(deleter, appUserID); err != nil {
-			return respErr(err), nil
-		}
-	}
 
 	parent, err := c.loadTweet(tweetID)
 	if err != nil {

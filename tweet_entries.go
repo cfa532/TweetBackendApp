@@ -19,13 +19,12 @@ import (
 //
 // The tweet is written on its author's root node, which the client addresses
 // directly; a request that reached any other node is refused below. The caller
-// must also be authorised, either as a peer node holding a valid app code or as
-// an agent with a signature over the request.
+// must also be authorised: by the author's session, or as the author's agent
+// with a signature over the request.
 //
 // The author's account is loaded once and serves three purposes: rejecting a
 // tweet whose author this node does not know, deciding the routing check, and
-// supplying the host used when attributing a front-end request in
-// authorizePost.
+// checking the caller's session in authorizePost.
 func entryAddTweet(c *ctx) (any, error) {
 	raw, err := c.obj("tweet")
 	if err != nil {
@@ -360,12 +359,10 @@ func (c *ctx) authorizePost(tweet tweetObj, user userObj, agentAuth map[string]a
 	if agentAuth != nil {
 		// The signature covers the author and content, so an agent cannot take a
 		// signature issued for one user and post as another.
-		//
-		// Keep legacy verification for accounts that have not opted out.
 		result := c.verifyAgentAuth(agentAuth, map[string]any{
 			"authorId": tweet.authorID(),
 			"content":  tweet.content(),
-		}, !user.adminTweetAccessRevoked())
+		})
 		if !result.valid {
 			c.warnf("Agent authentication failed: %s", result.reason)
 			return fmt.Errorf("Agent authentication failed: %s", result.reason)
@@ -378,27 +375,7 @@ func (c *ctx) authorizePost(tweet tweetObj, user userObj, agentAuth map[string]a
 		return nil
 	}
 
-	if user.adminTweetAccessRevoked() {
-		return c.requireBoundOwner(user, tweet.authorID())
-	}
-
-	// No app code means the request came from a client rather than a peer
-	// node, so the caller must be the author it names.
-	if c.str("nodeappcode") == "" {
-		if err := c.requireOwner(tweet.authorID()); err != nil {
-			return err
-		}
-	}
-	friendID, err := c.friendByAppCode(c.str("nodeappcode"), user.hostID())
-	if err != nil {
-		return err
-	}
-	c.debugf("friendId=%s", friendID)
-	if friendID == "" {
-		return fmt.Errorf("Not authorized to post")
-	}
-	c.debugf("Authorized via friend")
-	return nil
+	return c.requireBoundOwner(user, tweet.authorID())
 }
 
 // ---------------------------------------------------------------------------
@@ -806,12 +783,7 @@ func entryDeleteTweet(c *ctx) (any, error) {
 	if err := c.requireRootNodeFor(user, userID); err != nil {
 		return respErr(err), nil
 	}
-	if tweetAuthorID == userID && user.adminTweetAccessRevoked() {
-		err = c.requireBoundOwner(user, userID)
-	} else {
-		err = c.requireOwner(userID)
-	}
-	if err != nil {
+	if err := c.requireBoundOwner(user, userID); err != nil {
 		return respErr(err), nil
 	}
 	return c.deleteTweet(userID, tweetAuthorID, tweetID, true)

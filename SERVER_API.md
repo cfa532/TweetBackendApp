@@ -25,6 +25,9 @@ commit. Older clients can continue editing text and attachments unchanged.
 - `aid` (string): App ID assigned by Leither upon publication
 - `username` (string): User's username
 - `password` (string): User's password
+- `usersid` (string): the caller's Leither session (see User sessions). Without it
+  only an account that has no `authUid` yet can sign in, so that its user can prove
+  the stored password before the account is bound.
 
 **Output Schema:**
 ```json
@@ -67,26 +70,24 @@ may register as `guestRegistration`.
   `username`. Password changes go through Leither `SetUserInfo(sid, {newpass})`.
 - **Account created before sessions**: `login` with `usersid`, `username` and
   `password` on the root node binds the account to the session's user after
-  checking the stored password, which is left in place for older clients.
+  checking the stored password, which is then removed from the account.
   Leither's names are shared by everything on the node, so when `Register` finds
   the username taken the client registers the account ID as the name instead.
   Signing in tries the account ID first, then the username.
 
-Writes to the caller's own data accept `usersid` (`add_tweet`, `update_tweet`,
+Writes to the caller's own data, and `register`, require `usersid` (`add_tweet`, `update_tweet`,
 `delete_tweet`, `toggle_tweet_privacy`, `toggle_pinned_tweet`,
 `toggle_following`, `block_user`, `remove_blacklisted_relationship`,
 `set_author_core_data`, `set_user_avatar`, `delete_account`,
 `message_outgoing`, `message_fetch`, `message_conversations`, `message_history`,
 `message_delete`, `pin_ipfs`, `upload_file`,
-`add_comment`, `delete_comment`). When present, the session's user must control
-the account named by the request, otherwise the write is refused. A session
+`add_comment`, `delete_comment`). The session's user must control the account
+named by the request, otherwise the write is refused. A session
 this node does not know fails with the message `Session invalid`; sign in again
-and repeat the request. A request without `usersid`, or for an account with no
-`authUid`, is generally accepted until `ownerSessionRequired` is switched on.
-Tweet moderation and its account setting require a bound Leither session
-throughout the rollout. Accounts that revoke admin access also require
-identity verification on direct tweet writes, profile edits and account
-deletion, so the legacy unsigned forms cannot bypass revocation.
+and repeat the request. A request without `usersid` fails the same way, and one for
+an account with no `authUid` is refused until its user signs in once. Until
+2026-12-23 the release backend still accepts both.
+Agent requests (`agentAuth`) are refused: no node can verify the signature.
 
 ### Admin tweet delegation
 
@@ -157,7 +158,6 @@ Locks and Device Bans").
 ```json
 {
   "username": "string",
-  "password": "string",
   "hostIds": ["string"],
   "timestamp": "number"
 }

@@ -7,9 +7,7 @@ func (u userObj) adminTweetAccessRevoked() bool {
 	return mapBool(u, "adminTweetAccessRevoked")
 }
 
-// requireDirectTweetOwner keeps old clients working until the account opts
-// out. A legacy request has no way to distinguish its owner from an admin
-// claiming the owner's id, so opted-out accounts must prove ownership.
+// requireDirectTweetOwner admits the tweet's owner, on their root node.
 func (c *ctx) requireDirectTweetOwner(userID string) error {
 	user, err := c.knownUser(userID)
 	if err != nil {
@@ -18,10 +16,7 @@ func (c *ctx) requireDirectTweetOwner(userID string) error {
 	if err := c.requireRootNodeFor(user, userID); err != nil {
 		return err
 	}
-	if user.adminTweetAccessRevoked() {
-		return c.requireBoundOwner(user, userID)
-	}
-	return c.requireOwner(userID)
+	return c.requireBoundOwner(user, userID)
 }
 
 func entryAdminTweetAccess(c *ctx) (any, error) {

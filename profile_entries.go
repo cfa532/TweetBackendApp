@@ -49,14 +49,7 @@ func entrySetAuthorCoreData(c *ctx) (any, error) {
 	}
 	userInDB := userObj(stored)
 
-	// Root and agent-key changes could otherwise bypass tweet revocation or
-	// divert the authority of the admin account during the legacy rollout.
-	if userInDB.adminTweetAccessRevoked() || userInDB.username() == adminUsername {
-		err = c.requireBoundOwner(userInDB, user.mid())
-	} else {
-		err = c.requireOwner(user.mid())
-	}
-	if err != nil {
+	if err := c.requireBoundOwner(userInDB, user.mid()); err != nil {
 		return c.wrapErrUpdate(err), nil
 	}
 
@@ -92,7 +85,7 @@ func entrySetAuthorCoreData(c *ctx) (any, error) {
 	}
 
 	c.debugf("local user=%s", jsonStringify(map[string]any(user)))
-	applyProfileUpdate(c, authSid, user, userInDB)
+	applyProfileUpdate(user, userInDB)
 
 	if err := c.setValue(userSid, ownerDataKey, map[string]any(userInDB)); err != nil {
 		c.errorf("Failed to save user data %s: %v", userInDB.mid(), err)
@@ -122,20 +115,12 @@ func entrySetAuthorCoreData(c *ctx) (any, error) {
 // Presence in the request, not truthiness, decides whether a field changes: an
 // explicitly empty agent key or cloud drive port removes the setting, while an
 // absent one leaves it alone.
-func applyProfileUpdate(c *ctx, authSid string, user, userInDB userObj) {
+func applyProfileUpdate(user, userInDB userObj) {
 	if hosts := cleanHostIDs(user.hostIDs()); len(hosts) > 0 {
 		userInDB["hostIds"] = strSlice(hosts)
 	}
-	// A bound account's password is Leither's to keep; the client changes it
-	// there (SetUserInfo), and nothing is stored in the account.
-	if pw := user.password(); pw != "" && userInDB.authUID() == "" {
-		hashed, err := c.contentID(authSid, pw)
-		if err != nil {
-			c.errorf("Failed to hash password for %s: %v", userInDB.mid(), err)
-		} else {
-			userInDB["password"] = hashed
-		}
-	}
+	// A password is not one of them: Leither keeps it, and the client changes it
+	// there (SetUserInfo).
 	if _, ok := user["name"]; ok {
 		userInDB["name"] = user["name"]
 	}
@@ -306,12 +291,7 @@ func entryDeleteAccount(c *ctx) (any, error) {
 	if err := c.requireRootNodeFor(user, userID); err != nil {
 		return c.wrapErrDelete(err), nil
 	}
-	if user.adminTweetAccessRevoked() || user.username() == adminUsername {
-		err = c.requireBoundOwner(user, userID)
-	} else {
-		err = c.requireOwner(userID)
-	}
-	if err != nil {
+	if err := c.requireBoundOwner(user, userID); err != nil {
 		return c.wrapErrDelete(err), nil
 	}
 
