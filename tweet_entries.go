@@ -316,6 +316,11 @@ func (c *ctx) commitSubmission(authSid, mid, requestID string, submission tweetO
 	defer c.closeMimei(mmsid)
 	submission["mid"] = mid
 	submission["timestamp"] = nowMillis()
+	if submission.isPrivate() {
+		if err := c.setTweetRight(authSid, mid, true); err != nil {
+			return false, err
+		}
+	}
 	if err := c.setValue(mmsid, tweetContentKey, map[string]any(submission)); err != nil {
 		return false, err
 	}
@@ -545,20 +550,57 @@ func entryGetTweet(c *ctx) (any, error) {
 	return c.wrapNotNull(ret, "Tweet not found"), nil
 }
 
-// readTweetContent opens a tweet and reads its content. The handle is returned
-// open when the read succeeds, including when the node holds no content (nil
-// stored); on error it is already closed and the returned handle is empty.
+// readTweetContent opens a tweet and reads its content for the caller. The
+// handle is returned open when the read succeeds, including when the node holds
+// no content (nil stored); on error it is already closed and the returned handle
+// is empty.
+//
+// Every client read of a tweet passes here, so this is where a private tweet is
+// kept to its author. The author is recognised by session, never by a user id in
+// the request. Guests have no right to a private tweet's MiMei (setTweetRight),
+// so a caller with a session is served through the app's own identity and the
+// tweet is handed over only once its author is known to be the caller.
 func (c *ctx) readTweetContent(tweetID string) (string, map[string]any, error) {
-	mmsid, err := c.openMimei("", tweetID, verLast)
+	callerUID, err := c.callerUID()
+	if err != nil {
+		return "", nil, err
+	}
+	sid := ""
+	if callerUID != "" {
+		if sid, err = c.authSid(); err != nil {
+			return "", nil, err
+		}
+	}
+	mmsid, err := c.openMimei(sid, tweetID, verLast)
 	if err != nil {
 		return "", nil, err
 	}
 	stored, err := c.getObject(mmsid, tweetContentKey)
+	if err == nil && tweetObj(stored).isPrivate() && c.requireOwner(tweetObj(stored).authorID()) != nil {
+		// Not "not found": clients take that as a deletion.
+		err = fmt.Errorf("Tweet is private")
+	}
 	if err != nil {
 		c.closeMimei(mmsid)
 		return "", nil, err
 	}
 	return mmsid, stored, nil
+}
+
+// setTweetRight lets guests read a tweet's MiMei, or refuses them. Any node
+// serves a MiMei to guests directly, without asking this backend, so hiding a
+// private tweet here alone would not protect it. The right travels to the other
+// nodes with the next publish: set it before the content is written.
+func (c *ctx) setTweetRight(authSid, tweetID string, private bool) error {
+	right := rightUserObject
+	if private {
+		right = rightPrivate
+	}
+	// The MiMei's own id as the member stands for everyone.
+	if err := c.api.MMSetRight(authSid, tweetID, tweetID, right); err != nil {
+		return fmt.Errorf("MMSetRight(%s): %v", tweetID, err)
+	}
+	return nil
 }
 
 // missingLocalTweet recognizes Leither's local metadata and File version
@@ -673,15 +715,9 @@ func (c *ctx) provideForDetailView(tweetID string, tweet tweetObj, mmsid string)
 		c.warnf("provide %s failed: %v", tweetID, err)
 	}
 
-	newSid, err := c.openMimei("", tweetID, verLast)
+	newSid, refreshed, err := c.readTweetContent(tweetID)
 	if err != nil {
 		c.errorf("fromdetailview provider setup failed for %s: %v", tweetID, err)
-		return nil, ""
-	}
-	refreshed, err := c.getObject(newSid, tweetContentKey)
-	if err != nil {
-		c.errorf("fromdetailview provider setup failed for %s: %v", tweetID, err)
-		c.closeMimei(newSid)
 		return nil, ""
 	}
 	c.closeMimei(mmsid)
@@ -733,11 +769,12 @@ func entryRefreshTweet(c *ctx) (any, error) {
 	if err != nil {
 		return c.wrapErr(err), nil
 	}
-	var tweet any
-	if resp != nil && mapBool(resp, "success") {
-		tweet = resp["data"]
+	if !mapBool(resp, "success") {
+		// Pass the reason on. "Tweet not found" would tell the client that a
+		// private tweet, or one behind an expired session, has been deleted.
+		return c.wrapErr(fmt.Errorf("%s", mapStr(resp, "message"))), nil
 	}
-	return c.wrapNotNull(tweet, "Tweet not found"), nil
+	return c.wrapNotNull(resp["data"], "Tweet not found"), nil
 }
 
 // ---------------------------------------------------------------------------

@@ -793,6 +793,10 @@ func entrySetUserAvatar(c *ctx) (any, error) {
 
 	user["avatar"] = avatar
 	mid := user.mid()
+	// The account's reference is what keeps the uploaded image.
+	if err := c.addRef(authSid, mid, avatar); err != nil {
+		return c.wrapErr(err), nil
+	}
 	if err := c.setValue(userSid, ownerDataKey, map[string]any(user)); err != nil {
 		c.errorf("Failed to save user %s: %v", userID, err)
 		return c.wrapErr(err), nil

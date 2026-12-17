@@ -155,6 +155,9 @@ func (c *ctx) updateTweet(authorID, tweetID string) (any, error) {
 			return respErr(err), nil
 		}
 	}
+	if err := c.setTweetRight(authSid, tweetID, tweet.isPrivate()); err != nil {
+		return respErr(err), nil
+	}
 	if err := c.setValue(tweetSid, tweetContentKey, map[string]any(tweet)); err != nil {
 		return respErr(err), nil
 	}
@@ -320,6 +323,9 @@ func entryToggleTweetPrivacy(c *ctx) (any, error) {
 	isPrivate := !tweet.isPrivate()
 	tweet["isPrivate"] = isPrivate
 
+	if err := c.setTweetRight(authSid, tweetID, isPrivate); err != nil {
+		return c.wrapErr(err), nil
+	}
 	if err := c.setValue(tweetSid, tweetContentKey, map[string]any(tweet)); err != nil {
 		return c.wrapErr(err), nil
 	}
@@ -393,7 +399,13 @@ func entryGetTweetIDList(c *ctx) (any, error) {
 // A failed read is not proof of deletion: unsupported storage or an unavailable
 // object can also return nil. Keep membership intact here; explicit deletion
 // removes the list entry on the author's root node.
+//
+// The author's session, when given, adds their private tweets. One this node no
+// longer recognises is reported instead of returning a list without them.
 func entryGetTweetsByUser(c *ctx) (any, error) {
+	if _, err := c.callerUID(); err != nil {
+		return respErrField(c, err), nil
+	}
 	userID := c.str("userid")
 	appUserID := c.str("appuserid")
 	pageNum := c.intParam("pn", 0)
@@ -423,13 +435,8 @@ func entryGetTweetsByUser(c *ctx) (any, error) {
 		}
 		tweet, _ := toMap(c.fetchTweetV2(tweetID, appUserID))
 		if tweet == nil {
-			// Preserve the scanned slot and its membership when the read fails.
-			tweets = append(tweets, nil)
-			continue
-		}
-		// A private tweet is hidden from everyone but its author. It is not
-		// stale, so it keeps its slot and is not pruned.
-		if mapBool(tweet, "isPrivate") && appUserID != mapStr(tweet, "authorId") {
+			// Preserve the scanned slot and its membership when the read fails,
+			// or when the tweet is private and the caller is not its author.
 			tweets = append(tweets, nil)
 			continue
 		}
@@ -560,7 +567,11 @@ func parseKnownTweetIDs(raw string) (map[string]bool, error) {
 
 // entryGetPinnedTweets returns a user's pinned tweets, each with the time it
 // was pinned. A pin with an unavailable tweet is omitted from the response.
+// An unrecognised session is reported, as in get_tweets_by_user.
 func entryGetPinnedTweets(c *ctx) (any, error) {
+	if _, err := c.callerUID(); err != nil {
+		return c.wrapErrList(err), nil
+	}
 	userID := c.str("userid")
 	appUserID := c.str("appuserid")
 

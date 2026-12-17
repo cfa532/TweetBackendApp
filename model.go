@@ -149,13 +149,20 @@ func (c *ctx) loadUser(userID string) (userObj, error) {
 	return user, nil
 }
 
-// loadTweet reads a tweet or comment object from this node's copy.
+// loadTweet reads a tweet or comment object from this node's copy for the
+// backend's own use. It reads as the app's author because guests cannot open a
+// private tweet; callers must not return a private one to a client. Client reads
+// go through readTweetContent.
 func (c *ctx) loadTweet(tweetID string) (tweetObj, error) {
 	if tweetID == "" {
 		return nil, fmt.Errorf("loadTweet: empty tweet id")
 	}
+	authSid, err := c.authSid()
+	if err != nil {
+		return nil, err
+	}
 	var tweet tweetObj
-	err := c.readMimei("", tweetID, func(mmsid string) error {
+	err = c.readMimei(authSid, tweetID, func(mmsid string) error {
 		m, err := c.getObject(mmsid, tweetContentKey)
 		if err != nil {
 			return err

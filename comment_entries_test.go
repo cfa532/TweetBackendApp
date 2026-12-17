@@ -51,10 +51,13 @@ type commentAPI struct {
 	// session each object was last opened under.
 	createRights map[string]uint64
 	opened       map[string]string
-	calls        []string
-	hdels        []string
-	remote       *remoteCall
-	reply        any
+	// rights is what MMSetRight gave each object; a guest cannot open a
+	// private one.
+	rights map[string]uint64
+	calls  []string
+	hdels  []string
+	remote *remoteCall
+	reply  any
 }
 
 type remoteCall struct {
@@ -79,6 +82,7 @@ func newCommentAPI(node string) *commentAPI {
 
 		createRights: map[string]uint64{},
 		opened:       map[string]string{},
+		rights:       map[string]uint64{},
 	}
 }
 
@@ -94,7 +98,17 @@ func (a *commentAPI) addUser(mid, host, authUID string) {
 
 func (a *commentAPI) MMOpen(sid, mid, ver string, opt ...string) (string, error) {
 	a.opened[mid] = sid
+	if sid == "" && a.rights[mid] == rightPrivate {
+		return "", fmt.Errorf("MMOpen(%s): 1101:Permission denied", mid)
+	}
 	return "open:" + mid, nil
+}
+func (a *commentAPI) MMSetRight(sid, mid, member string, right uint64) error {
+	a.calls = append(a.calls, "right:"+mid)
+	if member == mid {
+		a.rights[mid] = right
+	}
+	return nil
 }
 func (a *commentAPI) MMClose(string) error { return nil }
 func (a *commentAPI) BELoginAsAuthor() (string, error) {
@@ -271,6 +285,7 @@ func (a *commentAPI) MFOpenTempFile(string) (string, error)                 { re
 func (a *commentAPI) MFSetData(h string, b []byte, offset int64) (int, error) {
 	return len(b), nil
 }
+func (a *commentAPI) MFTemp2Ipfs(h, ref string) (string, error)   { return "image", nil }
 func (a *commentAPI) MFTruncate(string, int64) error              { return nil }
 func (a *commentAPI) MFTemp2Files(h, path string) (string, error) { return "file-cid", nil }
 func (a *commentAPI) FilesFlush(sid, path string) (string, error) { return "root-cid", nil }

@@ -373,16 +373,12 @@ func entryGetComments(c *ctx) (any, error) {
 	startRank := int(pageNumber * pageSize)
 	endRank := startRank + int(pageSize) - 1
 
-	readSid, err := c.openMimei("", tweetID, verLast)
+	// The comments of a private tweet are as private as the tweet.
+	readSid, parent, err := c.readTweetContent(tweetID)
 	if err != nil {
 		return c.wrapErrList(err), nil
 	}
 	defer c.closeMimei(readSid)
-
-	parent, err := c.getObject(readSid, tweetContentKey)
-	if err != nil {
-		return c.wrapErrList(err), nil
-	}
 
 	authorID := tweetObj(parent).authorID()
 	isHome := authorID != "" && c.isHomeNode(authorID)

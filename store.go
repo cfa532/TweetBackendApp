@@ -309,10 +309,15 @@ func (c *ctx) zhas(mmsid, key, member string) (bool, error) {
 // listedInCommitted reports whether an object's committed version lists a
 // member. It answers two questions that both turn on what has already been
 // committed: whether a comment really belongs to a parent, and whether an
-// earlier attempt of a named submission got as far as its parent.
+// earlier attempt of a named submission got as far as its parent. The parent may
+// be a private tweet, which guests cannot open.
 func (c *ctx) listedInCommitted(parentID, listKey, member string) (bool, error) {
+	authSid, err := c.authSid()
+	if err != nil {
+		return false, err
+	}
 	listed := false
-	err := c.readMimei("", parentID, func(mmsid string) error {
+	err = c.readMimei(authSid, parentID, func(mmsid string) error {
 		has, err := c.zhas(mmsid, listKey, member)
 		listed = has
 		return err

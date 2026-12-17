@@ -90,6 +90,24 @@ an account with no `authUid` is refused until its user signs in once. Until
 2026-12-23 the release backend still accepts both.
 Agent requests (`agentAuth`) are refused: no node can verify the signature.
 
+### Private tweets
+
+A tweet with `isPrivate: true` is given only to its author, recognised by
+`usersid`. `appuserid` does not count. `get_tweet`, `refresh_tweet` and
+`get_comments` refuse everyone else with a message that never contains
+"not found", so a client can tell a private tweet from a deleted one. The list
+entries (`get_tweets_by_user`, `get_pinned_tweets`, `get_user_meta`) treat it
+like any tweet they cannot read. Sessions count only on the author's root node,
+so a client reads its user's own tweets there.
+
+`usersid` is optional on these reads. One the node does not recognise fails with
+`Session invalid`, rather than answering without the private tweets.
+
+Guests have no right to a private tweet's MiMei, so a node does not serve it
+outside this backend either. Creating, editing and toggling a tweet set the right
+before the content is written; the publish that follows carries it to the other
+nodes. Attached files are addressed by content and are not restricted.
+
 ### Admin tweet delegation
 
 - `admin_tweet_access` runs on the account's root. Send `userid` to read the
@@ -863,6 +881,10 @@ bare client call is refused with `Not called from a peer node`.
 **Input Parameters:**
 - `aid` (string): App ID
 - `data` (string): Data to upload to IPFS
+
+An upload is not attached to anything. The entry that uses the file references
+it: `add_tweet` and `update_tweet` for attachments, `set_user_avatar` for an
+avatar. `referenceid`, which older clients send, is ignored.
 
 **Output Schema:**
 ```json

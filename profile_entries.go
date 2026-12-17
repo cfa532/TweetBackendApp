@@ -226,7 +226,11 @@ func (c *ctx) wrapErrList(err error) any {
 // savedTweets resolves one page of a user's bookmark or favorite list.
 //
 // Preserve the ID of an unreadable saved item so it can still be removed.
+// An unrecognised session is reported, as in get_tweets_by_user.
 func (c *ctx) savedTweets(listType string) ([]any, error) {
+	if _, err := c.callerUID(); err != nil {
+		return nil, err
+	}
 	userID := c.str("userid")
 	appUserID := c.str("appuserid")
 	pageNumber := c.intParam("pn", 0)

@@ -45,16 +45,8 @@ func entryUploadIpfs(c *ctx) (any, error) {
 		if err != nil {
 			return c.wrapErr(fmt.Errorf("MFTemp2Ipfs: %v", err)), nil
 		}
-		// A reference is given when the upload belongs to something that
-		// already exists, such as a user's avatar. Tweet media has no reference
-		// yet: the tweet does not exist until the upload completes, so
-		// add_tweet attaches it afterwards.
-		if referenceID := c.str("referenceid"); referenceID != "" {
-			c.debugf("Adding %s as reference to mid=%s", cid, referenceID)
-			if err := c.attachToParent(authSid, referenceID, cid); err != nil {
-				return c.wrapErr(err), nil
-			}
-		}
+		// The entry that puts the file to use, such as add_tweet or
+		// set_user_avatar, references it after checking who is asking.
 		return c.wrapNotNull(cid, "Upload failed"), nil
 	}
 
@@ -67,21 +59,6 @@ func entryUploadIpfs(c *ctx) (any, error) {
 		return c.wrapErr(fmt.Errorf("MFSetData: %v", err)), nil
 	}
 	return c.wrapNotNull(fsid, "Upload failed"), nil
-}
-
-// attachToParent references an uploaded object from an existing object so it is
-// retained.
-func (c *ctx) attachToParent(authSid, parentID, cid string) error {
-	sid, err := c.openMimei(authSid, parentID, verCur)
-	if err != nil {
-		return fmt.Errorf("MMOpen(%s, cur): %v", parentID, err)
-	}
-	defer c.closeMimei(sid)
-
-	if err := c.addRef(authSid, parentID, cid); err != nil {
-		return err
-	}
-	return c.backupDelRef(authSid, parentID, "")
 }
 
 // chunkArg reads the upload chunk from the call arguments.
