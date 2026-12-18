@@ -28,6 +28,7 @@ format promises.
 | `keys.go` | request parameter names and database keys |
 | `caps.go` | node operations the Go API does not expose — **read this first** |
 | `auth.go` | agent signatures and peer-node app codes |
+| `ed25519.go` | Ed25519 and SHA-512 for agent signatures |
 | `json.go`, `base64.go`, `value.go`, `netaddr.go` | self-contained codecs and helpers |
 | `response.go` | the `""` / `v2` / `v3` response envelopes |
 | `*_entries.go` | the entries, grouped by area |
@@ -356,11 +357,10 @@ Callers distinguish best-effort work from work that changes the answer:
 - Publishing and providing are best-effort replication; those callers log and
   continue, so writes still succeed locally.
 - A cross-node call changes the result, so those callers surface the failure.
-- Signature verification degrades to checking that the signature is well formed
-  — 64 decodable bytes — and logs that it did. **This is deliberately weak and
-  is the same degradation the JavaScript version applied** when
-  `lapi.Ed25519Verify` was missing. Agent posting should be treated as
-  unauthenticated until real verification is wired up.
+- Agent signatures are verified in the app (`ed25519.go`, on `math/big`),
+  because `lapi.Ed25519Verify` is missing and `crypto/*` is not importable. The
+  JavaScript version, and Go builds before 2026-12-18, only checked that a
+  signature was 64 bytes.
 
 One node-side bug remains relevant here. `SyncMiMei` panics with a bounds error
 when an object's only announced providers are the calling node itself — there is

@@ -88,7 +88,12 @@ this node does not know fails with the message `Session invalid`; sign in again
 and repeat the request. A request without `usersid` fails the same way, and one for
 an account with no `authUid` is refused until its user signs in once. Until
 2026-12-23 the release backend still accepts both.
-Agent requests (`agentAuth`) are refused: no node can verify the signature.
+`add_tweet` and `add_comment` accept `agentAuth` in place of `usersid`: a
+signature by the author's agent key (`agentPublicKey` in their account, 32 bytes
+in base64), made within the last 5 minutes. The signed text is the JSON of
+`authorId`, `content`, `mimeiId` and `timestamp`, keys sorted, no spaces;
+`agentAuth` carries `mimeiId`, `timestamp` and the base64 `signature`. The
+backend verifies it itself (Ed25519), because Leither has no routine for it.
 
 ### Private tweets
 
@@ -294,6 +299,8 @@ from `get_tweet` identifies the commenter for attribution.
 - `aid` (string): App ID
 - `hostid` (string): Host ID where tweet should be published
 - `tweet` (string): JSON string of tweet object
+- `usersid` or `agentAuth` (string): the author's session, or their agent's
+  signature (see *User sessions*)
 - `requestid` (string, optional): a caller-generated id naming this
   submission. Retry with the same payload on the same write root. A retry of
   a committed tweet preserves its MID and timestamp and can finish linking it
@@ -526,7 +533,8 @@ request sent straight to the parent author's node, no session.
 
 **Input Parameters:**
 - `aid` (string): App ID
-- `usersid` (string): the writer's Leither session on this node
+- `usersid` (string): the writer's Leither session on this node, or
+- `agentAuth` (string): the writer's agent signature (see *User sessions*)
 - `tweetid` (string): Tweet ID being commented on
 - `tweetauthorid` (string): the parent author's user ID (legacy name; not the
   comment's author)

@@ -168,8 +168,8 @@ func TestStoredPasswordOnlyBindsTheAccount(t *testing.T) {
 	}
 }
 
-// A post names its author; only the author's session backs the claim. A node
-// app code or a signature this node cannot verify does not.
+// A post names its author; only the author's session or agent key backs the
+// claim. A node app code or a signature that does not verify does not.
 func TestPostNeedsTheAuthorsSession(t *testing.T) {
 	signature := strings.Repeat("A", 86) + "=="
 	for name, params := range map[string]map[string]string{

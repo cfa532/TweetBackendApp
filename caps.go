@@ -34,11 +34,8 @@
 //	MiMeiIsProvider  lapi.MiMeiIsProvider(sid, mid)       get_tweet.js:101
 //	RunMApp          calling another node
 //
-// Still absent, with real consequences:
-//
-//	Ed25519Verify    agent signatures are not verified; see checkSignature in
-//	                 auth.go. No in-app substitute exists either: crypto/* is
-//	                 not in the interpreter's allowlist.
+// Ed25519Verify is absent too, and crypto/* is not in the interpreter's
+// allowlist; ed25519.go verifies agent signatures with math/big instead.
 package lapp
 
 import (
@@ -281,18 +278,4 @@ func (c *ctx) ensureProvided(sid, mid string) {
 	if err := c.mimeiProvide(sid, mid); err != nil {
 		c.warnf("provide %s failed: %v", mid, err)
 	}
-}
-
-// ---------------------------------------------------------------------------
-// Signatures
-// ---------------------------------------------------------------------------
-
-// ed25519Verify checks a detached signature over msg with the given public key.
-// It backs agent-token authentication.
-//
-// All three arguments are base64url strings, matching what the clients send.
-// No node build seen so far carries this method under any spelling, so agent
-// signatures remain unverified.
-func (c *ctx) ed25519Verify(publicKey, message, signature string) (bool, error) {
-	return false, capUnsupportedError{action: "Ed25519Verify"}
 }

@@ -7,8 +7,8 @@
 //
 //   - Agent authentication. An AI agent acting for a user signs a canonical
 //     rendering of the request with the user's Ed25519 agent key. This lets an
-//     agent post without holding the user's password. No node can verify the
-//     signature yet, so until one can, agent requests are refused.
+//     agent post without holding the user's password. ed25519.go verifies the
+//     signature, since Leither offers no routine for it.
 package lapp
 
 import (
@@ -115,7 +115,7 @@ func (c *ctx) verifyAgentAuth(auth map[string]any, requestData map[string]any) a
 	// client signs.
 	message := jsonStringify(signed)
 
-	valid, err := c.checkSignature(publicKey, message, signature)
+	valid, err := ed25519VerifyBase64(publicKey, message, signature)
 	if err != nil {
 		c.errorf("Agent verification error: %v", err)
 		return agentAuthInvalid("Verification failed: " + err.Error())
@@ -126,20 +126,6 @@ func (c *ctx) verifyAgentAuth(auth map[string]any, requestData map[string]any) a
 	}
 	c.debugf("Valid signature for user %s, app=%s", mimeiID, c.appID())
 	return agentAuthResult{valid: true, mimeiID: mimeiID}
-}
-
-// checkSignature verifies a detached Ed25519 signature.
-//
-// A node that offers no verification routine rejects every signature. Accepting
-// one that is merely well formed would let anyone post as a user who has an
-// agent. See caps.go for how to restore verification.
-func (c *ctx) checkSignature(publicKey, message, signature string) (bool, error) {
-	valid, err := c.ed25519Verify(publicKey, message, signature)
-	if err != nil && isCapUnsupported(err) {
-		c.errorf("No Ed25519 verification available")
-		return false, nil
-	}
-	return valid, err
 }
 
 // ---------------------------------------------------------------------------

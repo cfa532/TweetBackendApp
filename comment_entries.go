@@ -51,11 +51,21 @@ func entryAddComment(c *ctx) (any, error) {
 		return respErr(fmt.Errorf("Missing comment author ID: expected comment.authorId")), nil
 	}
 	// The writer's account is authoritative on this node, and the session must
-	// be the writer's own — only the account's root could have issued it.
+	// be the writer's own — only the account's root could have issued it. An
+	// agent signs with the writer's key instead, as it does for add_tweet.
 	if err := c.requireRootNode(commentAuthorID); err != nil {
 		return respErr(err), nil
 	}
-	if err := c.requireOwner(commentAuthorID); err != nil {
+	agentAuth, err := parseAgentAuth(c.str("agentAuth"))
+	if err != nil {
+		return respErr(err), nil
+	}
+	if agentAuth != nil {
+		err = c.requireAgent(agentAuth, tweetObj(comment))
+	} else {
+		err = c.requireOwner(commentAuthorID)
+	}
+	if err != nil {
 		return respErr(err), nil
 	}
 

@@ -362,25 +362,28 @@ func submissionMark(kind, authorID, requestID string) string {
 // authorizePost decides whether a posting request may proceed.
 func (c *ctx) authorizePost(tweet tweetObj, user userObj, agentAuth map[string]any) error {
 	if agentAuth != nil {
-		// The signature covers the author and content, so an agent cannot take a
-		// signature issued for one user and post as another.
-		result := c.verifyAgentAuth(agentAuth, map[string]any{
-			"authorId": tweet.authorID(),
-			"content":  tweet.content(),
-		})
-		if !result.valid {
-			c.warnf("Agent authentication failed: %s", result.reason)
-			return fmt.Errorf("Agent authentication failed: %s", result.reason)
-		}
-		if result.mimeiID != tweet.authorID() {
-			return fmt.Errorf("Agent cannot post as different user")
-		}
-		c.infof("Agent authentication successful for user %s", tweet.authorID())
-		c.debugf("Authorized via agent")
-		return nil
+		return c.requireAgent(agentAuth, tweet)
 	}
-
 	return c.requireBoundOwner(user, tweet.authorID())
+}
+
+// requireAgent admits a post or comment signed with its author's agent key.
+// The signature covers the author and content, so an agent cannot take a
+// signature issued for one user and post as another.
+func (c *ctx) requireAgent(agentAuth map[string]any, post tweetObj) error {
+	result := c.verifyAgentAuth(agentAuth, map[string]any{
+		"authorId": post.authorID(),
+		"content":  post.content(),
+	})
+	if !result.valid {
+		c.warnf("Agent authentication failed: %s", result.reason)
+		return fmt.Errorf("Agent authentication failed: %s", result.reason)
+	}
+	if result.mimeiID != post.authorID() {
+		return fmt.Errorf("Agent cannot post as different user")
+	}
+	c.infof("Agent authentication successful for user %s", post.authorID())
+	return nil
 }
 
 // ---------------------------------------------------------------------------
