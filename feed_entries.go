@@ -1,9 +1,9 @@
 // feed_entries.go — timeline refresh and relationship cleanup.
 //
 // A user's feed is a sorted set on their own account, filled by walking the
-// people they follow and copying across any tweet newer than the highest score
-// already there. That walk must happen on the account's own node, because it
-// writes to the account.
+// people they follow and copying across each one's tweets posted since the
+// newest of theirs already there. That walk must happen on the account's own
+// node, because it writes to the account.
 package lapp
 
 import (
@@ -68,9 +68,18 @@ func entryUpdateFollowingTweets(c *ctx) (any, error) {
 		return respErrField(c, fmt.Errorf("Requested host %s is not authoritative for user %s", hostID, userID)), nil
 	}
 
-	// The highest score already in the feed is the watermark: anything above it
-	// is new. Reading it before any synchronisation is what makes the result
-	// "what this refresh added".
+	// Walking the followings writes the account, so only its root node may do
+	// it. Anywhere else that walk would publish a copy the root never sees, and
+	// would run a cross-node synchronisation per following on a node that is
+	// only meant to serve reads.
+	if authoritativeHost == c.nodeID() {
+		c.closeMimei(readSid)
+		return c.refreshFeedLocally(authSid, userID, tracker)
+	}
+
+	// The highest score already in this node's copy bounds what the pull
+	// reports back. Only the reply depends on it: the pull itself brings the
+	// root's whole feed.
 	last, err := c.zrevrange(readSid, userFollowingsTweets, 0, 0)
 	c.closeMimei(readSid)
 	if err != nil {
@@ -81,14 +90,7 @@ func entryUpdateFollowingTweets(c *ctx) (any, error) {
 		lastScore = last[0].Score + 1
 	}
 
-	// Walking the followings writes the account, so only its root node may do
-	// it. Anywhere else that walk would publish a copy the root never sees, and
-	// would run a cross-node synchronisation per following on a node that is
-	// only meant to serve reads.
-	if authoritativeHost != c.nodeID() {
-		return c.pullFeedFromRoot(userID, authoritativeHost, lastScore)
-	}
-	return c.refreshFeedLocally(authSid, userID, lastScore, tracker)
+	return c.pullFeedFromRoot(userID, authoritativeHost, lastScore)
 }
 
 // pullFeedFromRoot brings this node's copy of the account up to date from its
@@ -143,7 +145,7 @@ func (c *ctx) pullFeedFromRoot(userID, rootHost string, lastScore int64) (any, e
 // and only announce users this node does not already provide. Leither handles
 // replication of those users and their direct tweet references; do not add
 // a synchronous pull or a MiMeiProvide per tweet to this walk.
-func (c *ctx) refreshFeedLocally(authSid, userID string, lastScore int64, tracker *followingAccessTracker) (any, error) {
+func (c *ctx) refreshFeedLocally(authSid, userID string, tracker *followingAccessTracker) (any, error) {
 	mmsid, err := c.openMimei(authSid, userID, verCur)
 	if err != nil {
 		return respErrField(c, err), nil
@@ -161,9 +163,18 @@ func (c *ctx) refreshFeedLocally(authSid, userID string, lastScore int64, tracke
 	}
 	c.debugf("root, followings=%s", jsonStringify(strSlice(followings)))
 
+	feed, err := c.zrevrange(mmsid, userFollowingsTweets, 0, -1)
+	if err != nil {
+		return respErrField(c, err), nil
+	}
+	inFeed := make(map[string]bool, len(feed))
+	for _, pair := range feed {
+		inFeed[pair.Member] = true
+	}
+
 	tweets := []any{}
 	for _, uid := range followings {
-		collected, err := c.collectFollowingTweets(authSid, uid, userID, lastScore, mmsid, tracker)
+		collected, err := c.collectFollowingTweets(authSid, uid, userID, inFeed, mmsid, tracker)
 		if err != nil {
 			// Only a failure to record access state stops the walk: it means
 			// the bookkeeping is unreliable, and continuing would compound it.
@@ -192,9 +203,14 @@ func (c *ctx) refreshFeedLocally(authSid, userID string, lastScore int64, tracke
 
 // collectFollowingTweets adds one followed user's new tweets to the feed.
 //
+// New means posted after the newest of that user's own tweets already in the
+// feed. Each followed user needs their own cut-off: the feed also holds the
+// account's own posts and everyone else's, so a single newest score would skip
+// whatever this user posted, or this node received, before any of those.
+//
 // Reading the account is what decides whether the user is reachable; a failure
 // in provider setup or after that read is transient and does not count against them.
-func (c *ctx) collectFollowingTweets(authSid, uid, userID string, lastScore int64, userSid string, tracker *followingAccessTracker) ([]any, error) {
+func (c *ctx) collectFollowingTweets(authSid, uid, userID string, inFeed map[string]bool, userSid string, tracker *followingAccessTracker) ([]any, error) {
 	// Check before opening the account so a missing local copy can also become
 	// provided. Providing is not a freshness barrier: Leither owns replication,
 	// and this refresh reads whatever has arrived without forcing MiMeiSync.
@@ -223,18 +239,23 @@ func (c *ctx) collectFollowingTweets(authSid, uid, userID string, lastScore int6
 	// Read the local tweet list maintained by Leither's provider replication.
 	var newTweets []lapi.ScorePair
 	err = c.readMimei("", uid, func(mmsid string) error {
-		got, err := c.zrangebyscore(mmsid, userTweetList, lastScore, nowMillis(), 0, feedScanLimit)
+		recent, err := c.zrevrangebyscore(mmsid, userTweetList, 0, nowMillis(), 0, feedScanLimit)
 		if err != nil {
 			return err
 		}
-		newTweets = got
+		for _, pair := range recent {
+			if inFeed[pair.Member] {
+				break
+			}
+			newTweets = append(newTweets, pair)
+		}
 		return nil
 	})
 	if err != nil {
 		c.errorf("updateUser error: %v, uid=%s", err, uid)
 		return nil, nil
 	}
-	c.debugf("updateUser: count=%d, lastScore=%d, uid=%s", len(newTweets), lastScore, uid)
+	c.debugf("updateUser: count=%d, uid=%s", len(newTweets), uid)
 
 	if len(newTweets) > 0 {
 		// The tweets keep their own scores so the feed stays in post order.
